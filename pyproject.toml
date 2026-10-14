@@ -9,6 +9,7 @@ dependencies = [
     "flake8",
     "mypy",
     "pydantic",
+    "dotenv",
 ]
 
 [tool.mypy]
