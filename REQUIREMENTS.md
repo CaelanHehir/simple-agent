@@ -1,5 +1,5 @@
 # Requirements
-Because this project required a great deal of research into new and rapidly evolving technologies, it became easy to lose track of what exactly the subject asked of us. This file contains a checklist of everything we **need** to implement in order to submit the project, and nothing more. 
+Because this project required a great deal of research into a new and rapidly evolving technology, it became easy to confuse the industry standard with what was actually being asked of us. This file contains a checklist of everything we **need** to implement in order to submit the project, and nothing more.
 
 
 ## General Constraints
@@ -12,7 +12,7 @@ Because this project required a great deal of research into new and rapidly evol
 
 ## The Basics
 - [ ] An agentic framework for coding (Thought -> Code -> Observation -> Repeat)
-- [ ] Python code syntax for function calling
+- [ ] Multi-format function calling (python code, json, xml, ReAct format)
 - [ ] A sandboxed environment used to execute function calls
 - [ ] Design the system prompt (instructions, tool docs, example reasoning and responses, etc...)
 - [ ] Dedicated agents for MBPP and SWE-bench
@@ -49,20 +49,20 @@ Because this project required a great deal of research into new and rapidly evol
 Mandatory tools to make available to the agent. All tools must work independently of the agent loop.
 
 ### File System Tools
-- [ ] list_files(directory, pattern)
-- [ ] read_file(filepath, start_line, end_line)
-- [ ] edit_file(filepath, old_str, new_str)
+- [ ] `list_files(directory, pattern)`
+- [ ] `read_file(filepath, start_line, end_line)`
+- [ ] `edit_file(filepath, old_str, new_str)`
 
 ### Code Search Tools
-- [ ] search_code(pattern, file_pattern)
-- [ ] search_function_or_class_definition_in_code(name)
-- [ ] find_references(name, filepath, line)
+- [ ] `search_code(pattern, file_pattern)`
+- [ ] `search_function_or_class_definition_in_code(name)`
+- [ ] `find_references(name, filepath, line)`
 
 ### Execution tools
-- [ ] run_command(command, workdir)
-- [ ] run_tests() -> for SWE-bench
-- [ ] run_tests(code, test_list) -> for MBPP
-- [ ] get_patch()
+- [ ] `run_command(command, workdir)`
+- [ ] `run_tests() -> for SWE-bench`
+- [ ] `run_tests(code, test_list) -> for MBPP`
+- [ ] `get_patch()`
 
 Implementing additional tools is allowed.
 
@@ -86,7 +86,7 @@ Token limits are cumulative over all iterations of a task; reasoning/thinking to
 | Max output tokens | 1,500 | 10,000    |
 | Timeout           | 120s  | 900s      |
  
-- [ ] Timeout is enforced externally by force-killing the agent process (and children) with SIGTERM then SIGKILL
+- [ ] Timeout is enforced externally by force-killing the agent process (and children) with `SIGTERM` then `SIGKILL`
 
 
 ## Errors
