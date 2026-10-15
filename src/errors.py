@@ -8,3 +8,7 @@ class TimeoutError(Exception):
 
 class FunctionCallError(AgentError):
     pass
+
+
+class McpError(AgentError):
+    pass
