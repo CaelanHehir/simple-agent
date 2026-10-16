@@ -12,3 +12,6 @@ __pycache__
 # Documents
 TODO.md
 subject.pdf
+
+# Mac
+.DS_Store
