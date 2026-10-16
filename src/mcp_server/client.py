@@ -75,7 +75,9 @@ async def start_stdio_server() -> None:
       None
     """
     params = StdioServerParameters(command="python",
-                                   args=["-m", "src.mcp.server", "stdio"])
+                                   args=["-m",
+                                         "src.mcp_server.mcp_tools_mbpp",
+                                         "stdio"])
 
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as server:
@@ -135,10 +137,9 @@ async def orchestrator(transport_type: str = "stdio") -> None:
 async def main() -> None:
     args = sys.argv
 
-    if len(args) < 2:
-        await orchestrator()
-
-    transport_type = args[1].lower().strip()
+    transport_type = "stdio"
+    if len(args) >= 2:
+        transport_type = args[1].lower().strip()
 
     await orchestrator(transport_type)
 
