@@ -122,6 +122,76 @@ data up:
 - (full traceback → written to stderr.log, by whoever owns the log)
 This list IS the result data structure passed across the pipe.
 
+## PROVEN THREAT: in-process restriction is not a wall
+
+Tested in a scratch sandbox with `namespace["__builtins__"] = {'print': print}`:
+- `().__class__.__bases__[0].__subclasses__()` returns the full loaded class graph
+  WITHOUT using any builtin (literal + attribute access only). Restricting builtins
+  does not stop it.
+- A class appears in that list only if its module is already imported (e.g.
+  `os._wrap_close` present ⇒ `os` is loaded). You reach the class OBJECT by index
+  into the list — you never type the name `os`, so the import allowlist (which
+  blocks the NAME) doesn't help.
+- Pivot: any Python-defined method has `.__globals__` = its module's namespace,
+  which contains the REAL full `__builtins__` (incl. `__import__`) AND, for `os`,
+  `os.environ`. So escaped code reaches the real `__import__` and the process's
+  environment variables — including API keys if they're present.
+
+Conclusion: NO in-process scheme fully contains adversarial code, because the real
+builtins are reachable from any function object in any loaded module and can't be
+removed without breaking Python. In-process layers (builtins allowlist + import
+allowlist + import hygiene) are DEFENSE IN DEPTH — they stop naive/honest code and
+shrink the reachable graph — but the LOAD-BEARING WALL is the OS boundary.
+
+### Mitigations (defense in depth)
+1. Run LLM code in a CHILD PROCESS with a FRESH interpreter (small class graph).
+2. SCRUB THE ENVIRONMENT of the child — child processes inherit the parent env BY
+   DEFAULT, so this is an ACTIVE step (explicit `env=`), not automatic. API keys
+   live only in the parent/orchestrator and are NEVER passed to the child. Then
+   even a full escape to `os.environ` finds nothing.
+3. OS-enforced no network ⇒ even a read secret can't be exfiltrated.
+4. Filesystem allowlist (`/testbed`, `/tmp/agent`) enforced at OS level.
+5. Timeout (SIGTERM→SIGKILL) + memory cap.
+Assume the in-process escape SUCCEEDS; design so it lands on nothing.
+
+## DECISION: subprocess architecture
+
+Chosen: `subprocess` with a fresh `python -m <sandbox_child>` child.
+Rationale (articulated): explicit `env=` control, always-fresh memory (no inherited
+modules/env), and only flat JSON-serializable data needs to cross (code in, result
+out) so auto-pickling (multiprocessing) buys nothing. (If multiprocessing were used
+instead, it would need the `spawn` start method, not `fork`, to avoid copying the
+parent's memory/env.)
+
+- Child is spawned ONCE, BEFORE the parent loop (not per block — per-block children
+  are amnesiac, they lose the namespace).
+- Parent (orchestrator): holds API keys + the `while True` loop. read input → send
+  code string → recv result → display. NEVER execs LLM code.
+- Child (sandbox): owns the persistent `namespace` (because it's the one calling
+  `exec`, the namespace lives in its memory). Own loop: recv code → exec into the
+  same namespace → capture stdout/errors/final_answer → send JSON result. Writes
+  its own `stderr.log` (full traceback lives only here as live frames).
+- Only flat JSON crosses the pipe. Nothing live (tracebacks, objects) crosses —
+  the child converts everything to strings first (`traceback.format_exc` /
+  `format_exception`, trimmed to `<agent_code>` frames for the LLM).
+
+### Result object (child → parent, JSON)
+- `status` — ok | final_answer | error | timeout  (the parent's routing key)
+- `stdout` — captured print output
+- `final_answer` — the value, when status == final_answer (THE control signal to
+  stop the loop; not just "a result")
+- `error` — trimmed traceback string for the LLM (when status == error)
+(full traceback is NOT sent — child writes it to stderr.log; child must be told the
+ log path at spawn, via arg or scrubbed env.)
+
+### Gotchas to handle (text-stream protocol)
+- MESSAGE FRAMING: stdin/stdout is a byte stream, no message boundaries. LLM code
+  contains newlines → need framing (one JSON-per-line with code as an escaped JSON
+  string, or length-prefix). Otherwise messages glue/split.
+- STDOUT COLLISION: child uses stdout for BOTH the JSON protocol AND the LLM's
+  prints. Must capture LLM stdout (redirect_stdout/StringIO) into the JSON result
+  and never let it reach the protocol stdout.
+
 ## Open questions
 
 - With stdlib only, can we fully achieve "nothing dangerous to reach," or do we
@@ -132,3 +202,12 @@ This list IS the result data structure passed across the pipe.
   code just doesn't call them.
 - How does `exam_sandbox.sh` probe each restriction (import/builtin/network/path/
   timeout/memory/MCP)? Design each defense against its likely test.
+- KILLABILITY on a long-lived child: block N is `while True: pass`. Can't "just not
+  reuse the child" (need it for block N+1 + its namespace). Two directions:
+  (a) interrupt INSIDE the child (timer/alarm) — keeps namespace, trickier;
+  (b) parent watches the clock and KILLS the child on no-answer — simple, but loses
+      the namespace (restart child fresh). Is namespace loss on timeout acceptable?
+- OS filesystem enforcement with stdlib only (MBPP, no Docker): chroot needs root;
+  what actually enforces the path allowlist so raw `open()` (not just our wrappers)
+  is constrained? (resource limits, chdir, seccomp-via-? , or accept wrapper-level
+  checks + rely on scrubbed env + no-network as the real containment?)
