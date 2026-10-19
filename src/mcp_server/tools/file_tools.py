@@ -1,10 +1,15 @@
+import os
+import ast
 import glob
+import tempfile
+import subprocess
+from pathlib import Path
 from mcp.server import MCPServer
+from src.errors import McpToolError
 
 
 def list_files(directory: str, pattern: str) -> list[str]:
     """ Lists files in a directory matching a given pattern.
-    Uses 0-based line indexes.
 
     Args:
         directory: The directory to search through
@@ -16,14 +21,14 @@ def list_files(directory: str, pattern: str) -> list[str]:
     Raises:
         None
     """
-    matches = glob.glob(pattern, root_dir=directory, recursive=True)
-    files = [f"{directory}/{match}" for match in matches]
+    path = Path(directory)
+    matches = glob.glob(pattern, root_dir=path, recursive=True)
+    files = [f"{path}/{match}" for match in matches]
     return files
 
 
 def read_file(filepath: str, start_line: int, end_line: int) -> str:
-    """ Read the content of a file.
-    Uses 0-based line indexes.
+    """ Read the content of a file. Uses 1-based line indexes.
 
     Args:
         filepath: Path to the file to read
@@ -36,19 +41,22 @@ def read_file(filepath: str, start_line: int, end_line: int) -> str:
     Raises:
         None
     """
+    start = start_line - 1
+    end = end_line - 1
     content = ""
     with open(filepath, "r") as f:
         file_content = f.readlines()
         nb_lines = len(file_content) - 1
-        start_line = max(0, start_line)
-        end_line = min(end_line, nb_lines)
-        for i in range(start_line, end_line + 1):
-            content += f"{i}.\t{file_content[i]}"
+        start = max(0, start)
+        end = min(end, nb_lines)
+        for i in range(start, end + 1):
+            content += f"{i + 1}.\t{file_content[i]}"
     return content
 
 
-def edit_file(filepath: str, old_str: str, new_str: str) -> bool:
-    """ Replace the first occurrance of string in a file with a new string
+def edit_file(filepath: str, old_str: str, new_str: str) -> str:
+    """ Replace the first occurrence of string in a file with a new string.
+    There should be a single occurrence of old_str in the file.
 
     Args:
         filepath: Path to the file to edit
@@ -57,20 +65,68 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> bool:
 
 
     Returns:
-        True if the file was successfully modified, False otherwise
+        A log message containing details about the edit.
 
     Raises:
-        None
+        McpToolError, if the number of occurrences of old_str is not 1, or if \
+        the change would have introduced syntax or lint errors. Edits that    \
+        would introduce an error in the target file are not applied.
     """
-    with open(filepath, "r+") as f:
-        old_content = f.read()
-        updated_content = old_content.replace(old_str, new_str, 1)
-    if updated_content == old_content:
-        return False
+    path = Path(filepath)
 
-    with open(filepath, "w") as f:
-        f.write(updated_content)
-    return True
+    tool_used = f"edit_file('{path}', '{old_str}', '{new_str}')"
+
+    if not old_str:
+        raise McpToolError(tool_used,
+                           "'old_str' must not be empty.")
+
+    file_content = path.read_text()
+
+    count = file_content.count(old_str)
+    if count == 0:
+        raise McpToolError(tool_used,
+                           "Could not find old_str in file.")
+    elif count > 1:
+        raise McpToolError(tool_used,
+                           f"Found {count} occurrences of old_str in "
+                           "file. There should only be 1 occurrence of "
+                           "the string to edit.")
+
+    # Write to a temporary file first
+    updated_content = file_content.replace(old_str, new_str)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as t:
+        t.write(updated_content)
+        tmp_name = t.name
+
+    # Check for errors if the edited file is a .py
+    if path.suffix == ".py":
+        # Check temp file for syntax errors
+        try:
+            ast.parse(updated_content, tmp_name)
+        except SyntaxError as e:
+            error_msg = f"Edit caused '{e.msg}' error on line {e.lineno}."
+            if e.text is not None:
+                # Add the failing line of code with a pointer under the error
+                error_msg += f"\n{e.end_lineno}.    {e.text.rstrip()}"
+                if e.offset is not None:
+                    pointer = (" " * (e.offset - 1)) + "^"
+                    error_msg += f"\n    {pointer}"
+            os.remove(tmp_name)
+            raise McpToolError(tool_used, error_msg)
+
+        # Check temp file for lint errors
+        result = subprocess.run(["flake8", tmp_name],
+                                capture_output=True, text=True)
+        res_output = result.stdout
+        if result.returncode != 0:
+            os.remove(tmp_name)
+            raise McpToolError(tool_used,
+                               f"Edit introduced lint errors:\n{res_output}")
+
+    # Replace original file with temp file
+    os.replace(tmp_name, path)
+
+    return "File edit successful."
 
 
 def register(mcp: MCPServer) -> None:
@@ -80,18 +136,20 @@ def register(mcp: MCPServer) -> None:
 
 
 if __name__ == "__main__":
-    root = "src/mcp_server/tools"
+    root = "src/mcp_server/"
     files = list_files(root, "*.py")
     print(files)
 
     for file in files:
         print(f"File: {file}")
-        print(read_file(file, 0, 25))
+        print(read_file(file, 5, 25))
         print("\n")
 
     print("File edit test:")
-    target = "test.txt"
-    old = "Hello\nWorld"
-    new = "Howdy\nPartner"
-    result = edit_file(target, old, new)
-    print("Edit successful" if result else "Edit unsuccessful")
+    target = "test.py"
+    old = "test()"
+    new = "abc()"
+    try:
+        result = edit_file(target, old, new)
+    except Exception as e:
+        print(e)
