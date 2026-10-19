@@ -1,7 +1,7 @@
 """
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SandboxConfig(BaseModel):
@@ -10,6 +10,8 @@ class SandboxConfig(BaseModel):
     Uses allowlist approach: only imports in authorized_imports are allowed.
     Everything else is blocked by default.
     """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     authorized_imports: list[str] = Field(default_factory=lambda: [
         "math", "math.*",
@@ -29,3 +31,9 @@ class SandboxConfig(BaseModel):
 
     max_execution_time_seconds: int = 30
     max_memory_mb: int = 512
+
+
+class TestFinder():
+    def find_spec(self, fullname, path, target=None) -> None:
+        print(fullname)
+        return
