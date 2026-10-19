@@ -1,18 +1,19 @@
 from mcp.server import MCPServer
 
 
+def run_command(command: str, workdir: str) -> str:
+    pass
+
+
+def run_tests() -> str:
+    pass
+
+
+def get_patch() -> str:
+    pass
+
+
 def register(mcp: MCPServer) -> None:
-    @mcp.tool()
-    def exec_tool_example() -> str:
-        """ Placeholder function for swe-bench
-
-        Args:
-          None
-
-        Returns:
-          Example output
-
-        Raises:
-          None
-        """
-        return "working"
+    mcp.tool()(run_command)
+    mcp.tool()(run_tests)
+    mcp.tool()(get_patch)
