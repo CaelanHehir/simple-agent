@@ -16,7 +16,7 @@ def list_files(directory: str, pattern: str) -> list[str]:
         pattern: The file pattern to search for
 
     Returns:
-        A list of strings containing the names of matching files
+        A list of strings containing the names of matching files.
 
     Raises:
         None
@@ -36,25 +36,30 @@ def read_file(filepath: str, start_line: int, end_line: int) -> str:
         end_line: Last line to read
 
     Returns:
-        A string containing the read content
+        A string containing the read content.
 
     Raises:
-        None
+        McpToolError, if an error occurred while reading the file.
     """
+    tool_used = f"read_file('{filepath}', {start_line}, {end_line})"
+
     start = start_line - 1
     end = end_line - 1
     content = ""
-    with open(filepath, "r") as f:
-        file_content = f.readlines()
-        nb_lines = len(file_content) - 1
-        start = max(0, start)
-        end = min(end, nb_lines)
-        for i in range(start, end + 1):
-            content += f"{i + 1}.\t{file_content[i]}"
+    try:
+        with open(filepath, "r") as f:
+            file_content = f.readlines()
+            nb_lines = len(file_content) - 1
+            start = max(0, start)
+            end = min(end, nb_lines)
+            for i in range(start, end + 1):
+                content += f"{i + 1}.\t{file_content[i]}"
+    except Exception as e:
+        raise McpToolError(tool_used, e)
     return content
 
 
-def edit_file(filepath: str, old_str: str, new_str: str) -> str:
+def edit_file(filepath: str, old_str: str, new_str: str) -> None:
     """ Replace the first occurrence of string in a file with a new string.
     There should be a single occurrence of old_str in the file.
 
@@ -65,16 +70,16 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
 
 
     Returns:
-        A log message containing details about the edit.
+        None
 
     Raises:
         McpToolError, if the number of occurrences of old_str is not 1, or if \
         the change would have introduced syntax or lint errors. Edits that    \
         would introduce an error in the target file are not applied.
     """
-    path = Path(filepath)
+    tool_used = f"edit_file('{filepath}', '{old_str}', '{new_str}')"
 
-    tool_used = f"edit_file('{path}', '{old_str}', '{new_str}')"
+    path = Path(filepath)
 
     if not old_str:
         raise McpToolError(tool_used,
@@ -85,10 +90,10 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
     count = file_content.count(old_str)
     if count == 0:
         raise McpToolError(tool_used,
-                           "Could not find old_str in file.")
+                           f"Could not find '{old_str}' in {filepath}.")
     elif count > 1:
         raise McpToolError(tool_used,
-                           f"Found {count} occurrences of old_str in "
+                           f"Found {count} occurrences of '{old_str}' in "
                            "file. There should only be 1 occurrence of "
                            "the string to edit.")
 
@@ -126,8 +131,6 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
     # Replace original file with temp file
     os.replace(tmp_name, path)
 
-    return "File edit successful."
-
 
 def register(mcp: MCPServer) -> None:
     mcp.tool()(list_files)
@@ -136,20 +139,26 @@ def register(mcp: MCPServer) -> None:
 
 
 if __name__ == "__main__":
-    root = "src/mcp_server/"
-    files = list_files(root, "*.py")
+    root = "src/"
+    files = list_files(root, "*")
     print(files)
 
     for file in files:
-        print(f"File: {file}")
-        print(read_file(file, 5, 25))
-        print("\n")
+        path = Path(file)
+        if not path.is_dir():
+            print(f"File: {file}")
+            try:
+                print(read_file(file, 5, 25))
+            except Exception as e:
+                print(e)
+            print("\n")
 
     print("File edit test:")
     target = "test.py"
     old = "test()"
     new = "abc()"
     try:
-        result = edit_file(target, old, new)
+        edit_file(target, old, new)
+        print("File edit successful.")
     except Exception as e:
         print(e)
