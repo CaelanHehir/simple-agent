@@ -8,7 +8,7 @@ from mcp.server import MCPServer
 from src.errors import McpToolError
 
 
-def list_files(directory: str, pattern: str) -> list[str]:
+def list_files(directory: str, pattern: str) -> str:
     """ Lists files in a directory matching a given pattern.
 
     Args:
@@ -22,9 +22,9 @@ def list_files(directory: str, pattern: str) -> list[str]:
         None
     """
     path = Path(directory)
-    matches = glob.glob(pattern, root_dir=path, recursive=True)
-    files = [f"{path}/{match}" for match in matches]
-    return files
+    matches = glob.glob(pattern, root_dir=path)
+    formatted_output = ", ".join(matches)
+    return formatted_output
 
 
 def read_file(filepath: str, start_line: int, end_line: int) -> str:
@@ -47,8 +47,8 @@ def read_file(filepath: str, start_line: int, end_line: int) -> str:
     end = end_line - 1
     content = ""
     try:
-        with open(filepath, "r") as f:
-            file_content = f.readlines()
+        with open(filepath, "r") as fd:
+            file_content = fd.readlines()
             nb_lines = len(file_content) - 1
             start = max(0, start)
             end = min(end, nb_lines)
@@ -67,7 +67,6 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
         filepath: Path to the file to edit
         old_str: The exact content to edit
         new_str: The editted content
-
 
     Returns:
         None
@@ -148,7 +147,7 @@ if __name__ == "__main__":
         if not path.is_dir():
             print(f"File: {file}")
             try:
-                print(read_file(file, 5, 25))
+                print(read_file(file, 1, 25))
             except Exception as e:
                 print(e)
             print("\n")
