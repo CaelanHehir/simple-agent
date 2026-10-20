@@ -19,11 +19,14 @@ def list_files(directory: str, pattern: str) -> str:
         A list of strings containing the names of matching files.
 
     Raises:
-        None
+        McpToolError, if no matching files were found.
     """
     path = Path(directory)
     matches = glob.glob(pattern, root_dir=path)
     formatted_output = ", ".join(matches)
+    if not formatted_output:
+        tool_used = f"list_files('{directory}', '{pattern}')"
+        raise McpToolError(tool_used, "No matching files were found.")
     return formatted_output
 
 
@@ -41,8 +44,6 @@ def read_file(filepath: str, start_line: int, end_line: int) -> str:
     Raises:
         McpToolError, if an error occurred while reading the file.
     """
-    tool_used = f"read_file('{filepath}', {start_line}, {end_line})"
-
     start = start_line - 1
     end = end_line - 1
     content = ""
@@ -55,6 +56,7 @@ def read_file(filepath: str, start_line: int, end_line: int) -> str:
             for i in range(start, end + 1):
                 content += f"{i + 1}.\t{file_content[i]}"
     except Exception as e:
+        tool_used = f"read_file('{filepath}', {start_line}, {end_line})"
         raise McpToolError(tool_used, e)
     return content
 
