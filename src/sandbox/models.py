@@ -13,6 +13,8 @@ class SandboxConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    authorized_builtins: list[str] = Field(default_factory=lambda: [
+    ])
     authorized_imports: list[str] = Field(default_factory=lambda: [
         "math", "math.*",
         "collections", "collections.*",
@@ -29,8 +31,8 @@ class SandboxConfig(BaseModel):
         "/testbed", "/tmp/agent"
     ])
 
-    max_execution_time_seconds: int = 30
-    max_memory_mb: int = 512
+    max_execution_time_seconds: int = Field(default=30, gt=0)
+    max_memory_mb: int = Field(default=512, gt=0)
 
 
 class TestFinder():

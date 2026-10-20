@@ -1,4 +1,6 @@
 {
+    "authorized_builtins": [
+    ],
     "authorized_imports": [
         "math", "math.*",
         "collections", "collections.*",
