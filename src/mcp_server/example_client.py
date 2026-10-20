@@ -30,9 +30,10 @@ async def display_info(server: ClientSession) -> None:
 
     # Example tool call
     t1 = tools.tools[0]
+    t1_args = {"directory": "src/mcp_server", "pattern": "*.py"}
     print("Example tool call:")
-    print(f"Calling tool '{t1.name}'...")
-    result = await server.call_tool(t1.name)
+    print(f"Calling tool '{t1.name}' with args {t1_args}:")
+    result = await server.call_tool(t1.name, t1_args)
     print(f"Result: {result.content[0].text}")
     print("\n")
 
