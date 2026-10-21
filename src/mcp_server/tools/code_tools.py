@@ -1,4 +1,6 @@
+import os
 import ast
+import jedi
 import glob
 from pathlib import Path
 from mcp.server import MCPServer
@@ -33,7 +35,7 @@ def search_code(pattern: str, file_pattern: str) -> str:
     if not matches:
         tool_used = f"search_code('{pattern}', '{file_pattern}')"
         raise McpToolError(tool_used, "No matching files were found.")
-    return matches
+    return matches + "\n"
 
 
 def search_function_or_class_definition_in_code(name: str) -> str:
@@ -76,52 +78,49 @@ def search_function_or_class_definition_in_code(name: str) -> str:
 
     if not matches:
         tool_used = f"search_function_or_class_definition_in_code('{name}')"
-        raise McpToolError(tool_used,
-                           f"Could not find '{name}' definition in codebase.")
-    return matches
+        raise McpToolError(tool_used, f"Could not find '{name}' definition in "
+                           "codebase.")
+    return matches + "\n"
 
 
 def find_references(name: str, filepath: str, line: int) -> str:
-    """ Search the current working directory for references to a given function
-    or class.
-
-    Args:
-        name: The name of the target function or class
-        filepath: The path to the file where the function or class is defined
-        line: The line in which the function or class is defined
-
-    Returns:
-        All references to the function or class in the codebase.
-
-    Raises:
-        McpToolError, if the function or class is never referenced, or if its \
-        definition could not be found.
-    """
     tool_used = f"find_references('{name}', '{filepath}', '{line}')"
 
-    symbol = None
+    repo_root = Path.cwd().resolve()
+    target = Path(filepath).resolve()
+
+    # Search for the symbol at the given location
+    if not target.is_file():
+        raise McpToolError(tool_used, f"File not found: '{filepath}'.")
+    lines = target.read_text(encoding="utf-8").splitlines()
+    if not 1 <= line <= len(lines):
+        raise McpToolError(tool_used, f"Line {line} is out of range for "
+                           f"'{filepath}' (total lines: {len(lines)}).")
+    if name in lines[line - 1]:
+        match_col = lines[line - 1].index(name)
+    else:
+        raise McpToolError(tool_used, f"Symbol '{name}' not found on line "
+                           f"{line} of '{filepath}'.")
+
+    # Search for all references to the symbol
+    script = jedi.Script(path=target, project=jedi.Project(repo_root))
+    refs = script.get_references(line=line, column=match_col,
+                                 include_builtins=False)
+
+    # Format output
     matches = ""
-    targets = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    for ref in refs:
+        ref_path = ref.module_path.resolve()
+        if ref_path == target and ref.line == line:
+            continue
+        rel = os.path.relpath(ref_path, repo_root)
+        matches += (f"{rel}:{ref.line}    "
+                    f"{ref.get_line_code().strip()}\n")
 
-    # Search for the function or class definition
-    try:
-        source_path = Path(filepath)
-        with open(source_path, "r") as fd:
-            file_content = fd.read()
-        tree = ast.parse(file_content, str(source_path))
-        for node in ast.walk(tree):
-            if isinstance(node, targets):
-                if node.name == name and node.lineno == line:
-                    symbol = node
-                    break
-    except (SyntaxError, FileNotFoundError, UnicodeDecodeError) as e:
-        raise McpToolError(tool_used, ("An error occurred while searching for "
-                                       f"target reference: {e}"))
+    if not matches:
+        raise McpToolError(tool_used, f"No references found for '{name}'.")
 
-    if symbol is None:
-        raise McpToolError(tool_used, (f"'{name}' definition not found in "
-                                       "codebase."))
-    print(symbol.name)
+    return matches + "\n"
 
 
 def register(mcp: MCPServer) -> None:
@@ -140,7 +139,6 @@ if __name__ == "__main__":
         print(search_code(pattern, file_pattern))
     except McpToolError as e:
         print(e)
-    print()
 
     definition = "register"
     print(f"Searching for '{definition}' definition in codebase:")
@@ -148,12 +146,11 @@ if __name__ == "__main__":
         print(search_function_or_class_definition_in_code(definition))
     except McpToolError as e:
         print(e)
-    print()
 
     f_name = "register"
     f_source = "src/mcp_server/tools/code_tools.py"
-    line = 127
-    print(f"Searching for references to {f_name} in codebase:")
+    line = 126
+    print(f"Searching for references to '{f_name}' in codebase:")
     try:
         print(find_references(f_name, f_source, line))
     except McpToolError as e:
