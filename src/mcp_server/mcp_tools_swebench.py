@@ -1,4 +1,5 @@
 import sys
+import asyncio
 from mcp.server import MCPServer
 from src.errors import McpError
 from src.mcp_server.tools import exec_tools_swebench, file_tools, code_tools
@@ -49,7 +50,10 @@ def run_server(mcp: MCPServer, transport_type: str) -> None:
         raise McpError(f"Invalid data transfer type '{transport_type}'. "
                        "Supported types: 'stdio', 'streamable-http'.")
 
-    mcp.run(transport=transport_type)
+    try:
+        mcp.run(transport=transport_type)
+    except asyncio.exceptions.CancelledError:
+        pass
 
 
 def main() -> None:
