@@ -3,12 +3,13 @@ import ast
 import glob
 import tempfile
 import subprocess
+from math import inf
 from pathlib import Path
 from mcp.server import MCPServer
 from src.errors import McpToolError
 
 
-def list_files(directory: str, pattern: str) -> str:
+def list_files(directory: str, pattern: str) -> list[str]:
     """ Lists files in a directory matching a given pattern.
 
     Args:
@@ -23,14 +24,14 @@ def list_files(directory: str, pattern: str) -> str:
     """
     path = Path(directory)
     matches = glob.glob(pattern, root_dir=path)
-    formatted_output = ", ".join(matches)
-    if not formatted_output:
+    if not matches:
         tool_used = f"list_files('{directory}', '{pattern}')"
         raise McpToolError(tool_used, "No matching files were found.")
-    return formatted_output
+    found = [f"{path}/{f}" for f in matches]
+    return found
 
 
-def read_file(filepath: str, start_line: int, end_line: int) -> str:
+def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     """ Read the content of a file. Uses 1-based line indexes.
 
     Args:
@@ -47,8 +48,9 @@ def read_file(filepath: str, start_line: int, end_line: int) -> str:
     start = start_line - 1
     end = end_line - 1
     content = ""
+    path = Path(filepath)
     try:
-        with open(filepath, "r") as fd:
+        with open(path, "r") as fd:
             file_content = fd.readlines()
             nb_lines = len(file_content) - 1
             start = max(0, start)
@@ -93,10 +95,9 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
         raise McpToolError(tool_used,
                            f"Could not find '{old_str}' in {filepath}.")
     elif count > 1:
-        raise McpToolError(tool_used,
-                           f"Found {count} occurrences of '{old_str}' in "
-                           "file. There should only be 1 occurrence of "
-                           "the string to edit.")
+        raise McpToolError(tool_used, f"Found {count} occurrences of "
+                           f"'{old_str}' in file. There should only be 1 "
+                           "occurrence of the string to edit.")
 
     # Write to a temporary file first
     updated_content = file_content.replace(old_str, new_str)
@@ -126,8 +127,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
         res_output = result.stdout
         if result.returncode != 0:
             os.remove(tmp_name)
-            raise McpToolError(tool_used,
-                               f"Edit introduced lint errors:\n{res_output}")
+            raise McpToolError(tool_used, "Edit introduced lint errors:"
+                               f"\n{res_output}")
 
     # Replace original file with temp file
     os.replace(tmp_name, path)
@@ -141,7 +142,7 @@ def register(mcp: MCPServer) -> None:
 
 if __name__ == "__main__":
     root = "src/"
-    files = list_files(root, "*")
+    files = list_files(root, "*.py")
     print(files)
 
     for file in files:
