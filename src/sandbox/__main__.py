@@ -2,29 +2,34 @@
 """
 
 import sys
-import argparse
 import codeop
 import traceback
+import builtins
 import gnureadline  # noqa: F401
-from .errors import ConfigError
+from typing import Any
+from .errors import ConfigError, FinalAnswer
+from .args import build_arg_parser
 from .loader import load_sandbox_config
 from .models import SandboxConfig
 
 
-def build_arg_parser() -> argparse.ArgumentParser:
-    """Build the CLI args parser using argparse."""
+def final_answer(answer: str) -> None:
+    """"""
+    raise FinalAnswer(answer)
 
-    arg_parser = argparse.ArgumentParser(
-            prog="agent_smith_sandbox",
-            description="""
-Run the sandbox with optional template file, and options.
-"""
-    )
-    arg_parser.add_argument('config_path', nargs="?", default=None)
-    arg_parser.add_argument('--mcp-stdio')
-    arg_parser.add_argument('--mcp-server')
 
-    return arg_parser
+def build_namespace(config: SandboxConfig) -> dict[str, Any]:
+    """
+    """
+
+    namespace: dict[str, Any] = {}
+
+    # building ["__builtins__"]
+    namespace["__builtins__"] = {}
+    for name in config.authorized_builtins:
+        namespace["__builtins__"][name] = getattr(builtins, name)
+
+    return namespace
 
 
 def interactive_sandbox(config: SandboxConfig, visible: bool = True) -> None:
@@ -32,8 +37,8 @@ def interactive_sandbox(config: SandboxConfig, visible: bool = True) -> None:
     """
 
     print("\nLauching interactive sandbox...")
-    namespace = {}
-    buffer = []
+    namespace: dict[str, Any] = build_namespace(config)
+    buffer: list[str] = []
     history_buffer = []
 
     try:
@@ -55,12 +60,18 @@ def interactive_sandbox(config: SandboxConfig, visible: bool = True) -> None:
                         try:
                             exec(code_obj, namespace)
                         except KeyboardInterrupt:
-                            print("".join(traceback.format_exc()), end="", file=sys.stderr)
+                            print("".join(
+                                traceback.format_exc()
+                                ), end="", file=sys.stderr)
                         except Exception:
-                            print("".join(traceback.format_exc()), end="", file=sys.stderr)
+                            print("".join(
+                                traceback.format_exc()
+                                ), end="", file=sys.stderr)
                         buffer = []
                 except SyntaxError as e:
-                    print("".join(traceback.format_exception_only(type(e), e)), file=sys.stderr)
+                    print("".join(
+                        traceback.format_exception_only(type(e), e)
+                        ), file=sys.stderr)
                     buffer = []
             except KeyboardInterrupt:
                 print("\nKeyboardInterrupt", file=sys.stderr)

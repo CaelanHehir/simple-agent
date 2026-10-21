@@ -1,7 +1,8 @@
 """
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+import builtins
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SandboxConfig(BaseModel):
@@ -14,6 +15,28 @@ class SandboxConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     authorized_builtins: list[str] = Field(default_factory=lambda: [
+        # types / constructors
+        "bool", "int", "float", "complex", "str", "bytes", "bytearray",
+        "list", "tuple", "dict", "set", "frozenset", "range", "slice",
+        # numeric
+        "abs", "divmod", "pow", "round", "sum", "min", "max",
+        # conversions / text
+        "chr", "ord", "bin", "oct", "hex", "repr", "ascii", "format",
+        # iteration
+        "len", "iter", "next", "enumerate", "zip", "map", "filter",
+        "sorted", "reversed", "all", "any",
+        # introspection (safe subset)
+        "isinstance", "issubclass", "callable", "hash",
+        # output
+        "print",
+        # needed by the `class` statement
+        "__build_class__",
+        # exceptions the code may raise or catch
+        "Exception", "ArithmeticError", "AssertionError", "AttributeError",
+        "IndexError", "KeyError", "LookupError", "NameError",
+        "NotImplementedError", "OverflowError", "RecursionError",
+        "RuntimeError", "StopIteration", "TypeError", "ValueError",
+        "ZeroDivisionError",
     ])
     authorized_imports: list[str] = Field(default_factory=lambda: [
         "math", "math.*",
@@ -34,8 +57,21 @@ class SandboxConfig(BaseModel):
     max_execution_time_seconds: int = Field(default=30, gt=0)
     max_memory_mb: int = Field(default=512, gt=0)
 
+    @field_validator("authorized_builtins")
+    @classmethod
+    def _validate_builtins(cls, value: list[str]) -> list[str]:
+        """
+        """
 
-class TestFinder():
-    def find_spec(self, fullname, path, target=None) -> None:
-        print(fullname)
-        return
+        missing_names: list[str] = []
+        for name in value:
+            if not hasattr(builtins, name):
+                missing_names.append(name)
+
+        if missing_names:
+            raise ValueError(
+                "Incorrect names in the 'authorized_builtins': "
+                f"{missing_names!r}"
+            )
+
+        return value
