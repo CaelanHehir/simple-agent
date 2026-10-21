@@ -19,8 +19,12 @@ def format_validation_error(exc: ValidationError, path: str) -> str:
     else:
         error_msgs.append(f"{error_count} errors in {path!r}:")
     for error in exc.errors():
+        # print(error['type'])
         if error['type'] == 'json_invalid':
             error_msgs.append(f"\t- {error['msg']}")
+            continue
+        elif error['type'] == 'value_error':
+            error_msgs.append(f"\t- {str(error['ctx']['error'])}")
             continue
         error_key = ""
         for key in error['loc']:

@@ -287,6 +287,9 @@ Focus: where each restriction is enforced, and how imports actually work.
 - Which exception should a denied import raise so the LLM understands it?
 - Builtins: still hardcoded (not in `SandboxConfig`)? Which builtins are
   *capabilities* and which are just computation?
+- Config can list dangerous builtins (`eval`, `exec`, `open`, …): denylist the ones
+  that can't be made safe? Always replace `open` / `__import__` with the checking
+  versions, whatever the config says? *Postponed until the `open` wrapper exists.*
 - Audit hooks:
   - which events exist (`open`, `import`, `socket.connect`, `subprocess.Popen`?);
   - can a hook be removed once added;

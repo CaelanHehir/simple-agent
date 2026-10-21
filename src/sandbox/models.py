@@ -75,3 +75,24 @@ class SandboxConfig(BaseModel):
             )
 
         return value
+
+
+class ExecutionResult(BaseModel):
+    """
+    """
+
+    stdout: str | list[str] = ""
+    full_traceback: str | list[str] = ""
+    llm_traceback: str = ""
+    final_answer: bool = False
+    final_answer_result: str = ""
+
+
+class ToolCall(BaseModel):
+    """
+    """
+
+
+class ToolResult(BaseModel):
+    """
+    """
