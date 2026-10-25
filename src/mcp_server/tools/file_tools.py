@@ -7,7 +7,7 @@ from math import inf
 from pathlib import Path
 from mcp.server import MCPServer
 from src.errors import McpToolError
-from src.mcp_server.tools.wrapper import truncate_output
+from src.mcp_server.tools.helpers import truncate_output
 
 
 def list_files(directory: str, pattern: str) -> list[str]:
