@@ -12,6 +12,8 @@ what was learned, what was decided, where the code stands, what's next.
 - **2026-10-21**: `final_answer` storage, first `safe_import`, `execute()` split.
 - **2026-10-22**: `safe_import` finished (submodules vs attributes, modules as
   attributes, wildcard imports).
+- **2026-10-25**: `ExecutionResult` cleanup, `execute()` finished (stdout capture,
+  "answer wins", null bytes), `final_answer` type check.
 
 ---
 
@@ -26,10 +28,21 @@ what was learned, what was decided, where the code stands, what's next.
 - **`build_namespace(config) -> (namespace, answer_storage)`:** restricted
   `__builtins__`, `check_auth_import`, `safe_import`, `final_answer`.
 - **`safe_import`:** done and tested (see Imports below).
-- **`execute()`:** only the `SyntaxError` path returns. Runtime branch prints instead
-  of returning; no success path, no `FinalAnswer`, no stdout capture.
-- **REPL:** works (multiline, history, `exit`/EOF, Ctrl+C), but ignores the
-  `ExecutionResult`.
+- **`ExecutionResult`:** `outcome: Outcome` (required; `success` / `syntax_error` /
+  `runtime_error`), `stdout`, `full_traceback`, `llm_traceback` (all `str`, `""` =
+  nothing), `final_answer: str | None`.
+- **Files:** `utils.py` (`build_namespace`), `worker.py` (`SandboxWorker`), `repl.py`.
+- **`SandboxWorker(config)`:** builds namespace + storage itself; private step counter
+  (from 1) and `_sources`; `_format_user_traceback(e)` fills `llm_traceback` on
+  runtime errors (sandbox frames only, with code lines, across steps).
+- **`SandboxWorker.execute(source)`:** resets the storage, compiles
+  (`SyntaxError`/`ValueError` → early return), captures stdout, catches `FinalAnswer`
+  and `Exception`, applies "answer wins", builds one result at the end. Tested on
+  print / runtime error / answer / swallowed answer + crash / bad answer type /
+  storage reset / syntax / null byte; `KeyboardInterrupt` propagates.
+- **`final_answer`:** rejects non-`str` with `TypeError` before storing.
+- **REPL:** works (multiline, history, `exit`/EOF, Ctrl+C); prints the raw
+  `ExecutionResult` (temporary).
 
 ---
 
@@ -160,6 +173,12 @@ what was learned, what was decided, where the code stands, what's next.
 - **Subprocess**, not multiprocessing: one long-lived child (`Popen`, scrubbed `env=`,
   no API keys) owns the persistent namespace. The parent holds the keys and the loop
   and never execs LLM code. Rejected: fresh child per step + pickled state.
+- **Lifetimes:** one child **per task**, alive across all its iterations (new task →
+  new child: no leaks between tasks, reproducible runs). Inside it, one worker object
+  (`execute(source)` method) holds the namespace, `answer_storage`, step counter and
+  sources: all persist across steps (only the storage *value* is reset per
+  `execute()`). Everything resets only with a new worker (new task or respawn after a
+  hard kill).
 - **Layers:** Orchestrator ⇄ Sandbox parent ⇄ Child. The orchestrator and the REPL
   only see `execute(code) → ExecutionResult`.
 - **Core vs callers:** `execute(source, namespace)` holds compile, exec, exception
@@ -210,6 +229,31 @@ In order:
   → `llm_traceback`. Errors stored **separately from stdout** (truncating stdout never
   cuts the error; "did it fail?" needs no parsing).
 - `KeyboardInterrupt` propagates out of `execute()`; the REPL resets the buffer.
+- **`ExecutionResult`:** one type per field; `""` when empty has no meaning of its
+  own, `None` when empty is a legitimate value (`final_answer("")`). Outcome is a
+  `(str, Enum)` (`StrEnum` is 3.11+). A final answer is a *success that carries an
+  answer*, not its own outcome (one fact, one field).
+- **"Answer wins":** if `answer_storage` is filled after exec (even if the LLM
+  swallowed `FinalAnswer` and later crashed), outcome = success, `llm_traceback`
+  cleared, `full_traceback` kept for the log.
+- `answer_storage` is reset at the start of every `execute()` (the REPL keeps the
+  namespace across calls).
+- No `return` in `finally` (it cancels a propagating `KeyboardInterrupt`); the result
+  is built after the `try/except`, which runs on every path that returns.
+- `except FinalAnswer: pass`: catching to *stop*, not to report.
+- stdout: fresh `io.StringIO` per call, `redirect_stdout` tight around `exec` (inside
+  the `try`, so handlers write to the real stdout).
+- `final_answer` rejects non-`str` (`str(func)` is `<function ...>`, and
+  `inspect.getsource` can't read `"<sandbox>"`).
+- **LLM tracebacks:** per-step pseudo-filenames `<sandbox-N>` (N from 1, matches the
+  loop's iteration numbers; angle brackets so `linecache` never reads a real file);
+  sources kept in the worker's own `_sources` (filename → lines), not `linecache`.
+  Frames kept = filename in `_sources` (host and library frames dropped: noise + host
+  path leak; the exception line still carries library messages). Format mirrors
+  Python's (`  Step N, line M, in f` + 4-space code line). Needed because functions
+  from step 2 can fail in step 5, and a fixed filename can't tell sources apart.
+- `compile()` raises `ValueError` on null bytes on 3.10 (`SyntaxError` from 3.12) →
+  caught with `SyntaxError`, both in `execute()` and around `codeop` in the REPL.
 - REPL prompts are plain (`>>> ` / `... `): libedit mangles colored prompts.
 
 ### Timeout
@@ -234,10 +278,6 @@ In order:
 ## Open questions
 
 **Execution / results**
-- `FinalAnswer`: what goes into the result, and when to read `answer_storage` (code
-  that swallowed it and finished normally)?
-- `format_user_traceback`: keep only `<sandbox>` frames; add source lines from the
-  source string?
 - Soft interrupt that succeeded: should the observation mention the partial namespace
   changes?
 
@@ -279,12 +319,16 @@ In order:
 ### Now: finish the execution core
 1. [x] **Bug:** `"*" in fromlist` runs before the `fromlist is not None` guard →
    `import math` raises `TypeError`.
-2. [ ] Clean up `ExecutionResult`: one type per field (no `str | list[str]`), an
+2. [x] Clean up `ExecutionResult`: one type per field (no `str | list[str]`), an
    explicit outcome field (room for timeout/killed later), `final_answer` as
    `Optional` ("never called" ≠ `""`).
-3. [ ] Finish `execute()`: runtime-error return, success return, `except FinalAnswer`
-   (+ reading `answer_storage`), stdout capture, logging. Remove the debug `print`.
-4. [ ] Write `format_user_traceback` (frames from `<sandbox>` only).
+3. [x] Finish `execute()`: runtime-error return, success return, `except FinalAnswer`
+   (+ reading `answer_storage`), stdout capture. Remove the debug `print`.
+4. [x] Write `format_user_traceback` (frames from `<sandbox>` only).
+   - [ ] Guard the line lookup in `_format_user_traceback`: `lineno` `None` →
+     `TypeError`, too big → `IndexError` (both escape `execute()` and crash the
+     worker), `0` → index `-1` = silently the wrong line. Invalid → print the frame
+     line without the code line.
 5. [ ] REPL prints the `ExecutionResult`.
 6. [ ] `SandboxConfig`: upper bounds as named constants.
 
@@ -306,6 +350,10 @@ In order:
 14. [ ] Child main loop in plain words: one-time setup (limits, namespace, builtins,
     imports, wrappers, handler) → wait for a message (EOF → clean exit) → arm alarm →
     exec → disarm on every path → send the observation.
+    - [ ] Logging in the child (not required by the subject; `full_traceback` already
+      reaches `solution.json` via `sandbox_output`). Use: debugging the child,
+      surviving a hard kill. Handler on stderr or a file, **never stdout**
+      (protocol channel).
 
 ### Later: remaining security layers
 15. [ ] Read the audit hooks docs and PEP 578; list events for imports, files,
@@ -325,3 +373,17 @@ In order:
 
 **Method:** for each concern, write the attack snippets first, watch them succeed,
 then enforce until they fail.
+
+### Optional (polish, later)
+- [ ] Compile-time `SyntaxError` in the same `Step N, line M` style as runtime errors
+  (currently `File "<sandbox-N>", line M` from `format_exception_only`). Rebuild the
+  location line from `e.filename` / `e.lineno` with a shared "filename + lineno
+  (+ optional name) → location + code line" helper; caret from `e.offset` (1-based),
+  shifted by whatever `lstrip()` removes.
+- [ ] Branch on "no sandbox frames" rather than `isinstance(e, SyntaxError)` if the
+  syntax formatter gets merged into `_format_user_traceback`: a runtime `SyntaxError`
+  (e.g. `ast.parse`, if a config allows it) has frames and must keep them; its caret
+  already comes through `format_exception_only`.
+- [ ] Step number parsed back from the filename (`split('-')`): define the
+  `"<sandbox-"` prefix once and use it to build and strip, or store the step number
+  next to the source in `_sources`.

@@ -2,6 +2,7 @@
 """
 
 import builtins
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -77,15 +78,24 @@ class SandboxConfig(BaseModel):
         return value
 
 
+class Outcome(str, Enum):
+    """
+    """
+
+    SUCCESS = "SUCCESS"
+    COMPILE = "COMPILE_ERROR"
+    RUNTIME = "RUNTIME_ERROR"
+
+
 class ExecutionResult(BaseModel):
     """
     """
 
-    stdout: str | list[str] = ""
-    full_traceback: str | list[str] = ""
+    outcome: Outcome
+    stdout: str = ""
+    full_traceback: str = ""
     llm_traceback: str = ""
-    final_answer: bool = False
-    final_answer_result: str = ""
+    final_answer: str | None = None
 
 
 class ToolCall(BaseModel):
