@@ -2,7 +2,7 @@ import sys
 import asyncio
 from mcp.server import MCPServer
 from src.errors import McpError
-from src.mcp_server.tools import exec_tools_mbpp, file_tools, code_tools
+from src.mcp_server.tools import exec_tools_mbpp
 from src.mcp_server.prompts import mbpp_prompts
 from src.mcp_server.resources import example_resource
 
@@ -22,8 +22,6 @@ def server_setup() -> MCPServer:
     """
     mcp = MCPServer("Agent Smith MCP Server")
 
-    file_tools.register(mcp)
-    code_tools.register(mcp)
     exec_tools_mbpp.register(mcp)
 
     mbpp_prompts.register(mcp)
