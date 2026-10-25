@@ -5,8 +5,10 @@ import glob
 from pathlib import Path
 from mcp.server import MCPServer
 from src.errors import McpToolError
+from src.mcp_server.tools.wrapper import truncate_output
 
 
+@truncate_output
 def search_code(pattern: str, file_pattern: str) -> str:
     """ Search for a specific reference in files following a certain pattern.
 
@@ -38,6 +40,7 @@ def search_code(pattern: str, file_pattern: str) -> str:
     return matches + "\n"
 
 
+@truncate_output
 def search_function_or_class_definition_in_code(name: str) -> str:
     """ Search the current working directory for a function or class
     definition.
@@ -83,6 +86,7 @@ def search_function_or_class_definition_in_code(name: str) -> str:
     return matches + "\n"
 
 
+@truncate_output
 def find_references(name: str, filepath: str, line: int) -> str:
     tool_used = f"find_references('{name}', '{filepath}', '{line}')"
 

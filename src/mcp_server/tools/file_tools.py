@@ -7,6 +7,7 @@ from math import inf
 from pathlib import Path
 from mcp.server import MCPServer
 from src.errors import McpToolError
+from src.mcp_server.tools.wrapper import truncate_output
 
 
 def list_files(directory: str, pattern: str) -> list[str]:
@@ -31,6 +32,7 @@ def list_files(directory: str, pattern: str) -> list[str]:
     return found
 
 
+@truncate_output
 def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     """ Read the content of a file. Uses 1-based line indexes.
 
@@ -63,6 +65,7 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     return content
 
 
+@truncate_output
 def edit_file(filepath: str, old_str: str, new_str: str) -> None:
     """ Replace the first occurrence of string in a file with a new string.
     There should be a single occurrence of old_str in the file.
