@@ -21,8 +21,9 @@ what was learned, what was decided, where the code stands, what's next.
 - **Packaging:** hatchling, `packages = ["src/sandbox"]`, entry point
   `sandbox.__main__:main`. `uv run sandbox` works.
 - **CLI:** `config_path` (optional), `--mcp-stdio`, `--mcp-server`.
-- **`SandboxConfig`:** `extra="forbid"`, `strict=True`, numeric fields `gt=0` (no
-  upper bounds yet), `authorized_builtins` validated against `builtins`.
+- **`SandboxConfig`:** `extra="forbid"`, `strict=True`, numeric fields bounded by
+  MIN/MAX constants (`constants.py`), `authorized_builtins` validated against
+  `builtins`. `sandbox_template.json` == defaults.
 - **Config loader:** `OSError` / `JSONDecodeError` / `ValidationError` → clean
   message + non-zero exit. Invalid test configs live in `tests/`.
 - **`build_namespace(config) -> (namespace, answer_storage)`:** restricted
@@ -192,6 +193,13 @@ what was learned, what was decided, where the code stands, what's next.
 ### Config
 - `ConfigDict(extra="forbid", strict=True)`; numeric fields `> 0` with upper bounds as
   named constants.
+- **Bounds** (`src/sandbox/constants.py`, inclusive `ge`/`le`; MIN/DEFAULT/MAX):
+  time 3 / 30 / 120 s (max ≤ MBPP task budget; tool calls don't count, the alarm is
+  paused), memory 64 / 512 / 1024 MB. They catch typos and unit mix-ups (fail
+  closed); max ≥ default or the default config is invalid. Memory min is
+  **provisional**: RSS-based (bare interpreter 13.6 MB, + pydantic + default
+  allowlist 20.7 MB, macOS); re-measure under `RLIMIT_AS` in Docker (#18), where
+  virtual size ≫ RSS.
 - No file → defaults. File given but invalid → clean message, no traceback, non-zero
   exit.
 - `sandbox_template.json` mirrors the defaults; test configs use visibly different
@@ -259,6 +267,9 @@ In order:
 ### Timeout
 - **Soft:** the child owns the alarm; the handler raises a custom timeout exception;
   child and namespace survive.
+- **Soft-timeout observation:** "timed out after X s" + partial stdout + a generic
+  warning that variables assigned before the timeout are kept and may be incomplete.
+  Rejected: listing changed names (misses in-place mutations), saying nothing.
 - **Hard:** the parent owns a fallback timer (timeout + grace); if the child is still
   stuck, kill and respawn with an **empty namespace**, and say so explicitly in the
   observation. No replay, no snapshot.
@@ -278,8 +289,6 @@ In order:
 ## Open questions
 
 **Execution / results**
-- Soft interrupt that succeeded: should the observation mention the partial namespace
-  changes?
 
 **Security layers**
 - Transitive module access without an import (`typing.sys`, `random._os`): AST rule on
@@ -325,19 +334,40 @@ In order:
 3. [x] Finish `execute()`: runtime-error return, success return, `except FinalAnswer`
    (+ reading `answer_storage`), stdout capture. Remove the debug `print`.
 4. [x] Write `format_user_traceback` (frames from `<sandbox>` only).
-   - [ ] Guard the line lookup in `_format_user_traceback`: `lineno` `None` →
+   - [x] Guard the line lookup in `_format_user_traceback`: `lineno` `None` →
      `TypeError`, too big → `IndexError` (both escape `execute()` and crash the
      worker), `0` → index `-1` = silently the wrong line. Invalid → print the frame
      line without the code line.
-5. [ ] REPL prints the `ExecutionResult`.
-6. [ ] `SandboxConfig`: upper bounds as named constants.
+5. [x] REPL prints the `ExecutionResult` (`print_exec_result`). REPL compiles in
+   `"single"` (echoes `2 + 2`), agent in `"exec"`: `execute(source, mode:
+   Literal["exec", "single"] = "exec")`. `Literal` is static only; a bad mode reaching
+   `compile()` would be reported as a syntax error. Side effect of `"single"`:
+   `sys.displayhook` writes `_` to the **real** `builtins` (host state, see #17).
+6. [x] `SandboxConfig`: upper bounds as named constants.
 
 ### Next: process model (experiments in a scratch file, `uv run python`)
-7. [ ] Signal handler + custom exception against `while True: pass`.
-8. [ ] Same against a `try/except BaseException: pass` loop (expected to fail →
-   confirms the hard kill).
-9. [ ] Namespace after a soft interrupt: `x = 1`, then `y = 2; while True: pass`.
-   Predict, then print.
+7. [x] Signal handler + custom exception against `while True: pass`. → Stops it.
+8. [x] Same against a `try/except BaseException: pass` loop (expected to fail →
+   confirms the hard kill). → Depends on where the `try` is:
+   - `try` **outside** the loop: the exception breaks the loop, gets swallowed, code
+     continues after the `try` → looks like the timeout worked.
+   - `try` **inside** a loop (`while True: try: <loop> except BaseException: pass`):
+     every alarm is caught, even a repeating `setitimer` interval → never stops.
+     Realistic LLM shape (`while True: try: ... except: continue`).
+   - `setitimer` without `interval` fires **once**; after it's swallowed nothing
+     fires again.
+   - **Conclusion:** no signal turned into a Python exception can stop code that
+     catches everything → the parent's hard kill (`SIGKILL`, never delivered to
+     Python code) is required, not optional.
+9. [x] Namespace after a soft interrupt: `x = 1`, then `y = 2; while True: pass`.
+   Predict, then print. → `x` and `y` both present: no rollback, every statement
+   completed before the signal stays done (incl. half-done mutations like a
+   half-filled list).
+   - Setup lessons: `y = 2; while ...` is a `SyntaxError` (`;` only joins simple
+     statements, use `\n`). Without `signal.signal(SIGALRM, handler)`, the default
+     action **terminates the process** (no Python exception). A repeating interval
+     must be disarmed (`setitimer(..., 0)`) after catching, or it fires again outside
+     the `try`. Catch only the custom timeout exception, only around the exec.
 10. [ ] Parent `Popen`s a child, waits with a deadline, kills it (`terminate` vs
     `kill`).
 11. [ ] `setitimer` pause/resume, including remaining time ≈ 0.

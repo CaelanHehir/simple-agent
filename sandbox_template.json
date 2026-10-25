@@ -16,8 +16,8 @@
         "ZeroDivisionError"
     ],
     "authorized_imports": [
-        "math", "math.*", "email",
-        "collections.*",
+        "math", "math.*",
+        "collections", "collections.*",
         "itertools", "re", "json",
         "typing", "typing.*",
         "functools", "operator",
