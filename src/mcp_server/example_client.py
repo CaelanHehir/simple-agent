@@ -62,7 +62,7 @@ async def display_info(server: ClientSession) -> None:
     print()
 
 
-async def start_stdio_server() -> None:
+async def stdio_request() -> None:
     """ Starts the MCP server in a separate process and communicates with it
         via stdio.
 
@@ -88,7 +88,7 @@ async def start_stdio_server() -> None:
             await display_info(server)
 
 
-async def contact_http_server() -> None:
+async def http_request() -> None:
     """ Communicates with a running MCP server via HTTP.
 
     Args:
@@ -109,7 +109,7 @@ async def contact_http_server() -> None:
             await display_info(server)
 
 
-async def orchestrator(transport_type: str = "stdio") -> None:
+async def make_request(transport_type: str = "stdio") -> None:
     """ Communicates with an MCP server.
 
     Args:
@@ -123,13 +123,13 @@ async def orchestrator(transport_type: str = "stdio") -> None:
     """
     if transport_type == "stdio":
         try:
-            await start_stdio_server()
+            await stdio_request()
         except Exception:
             raise McpError("Unable to start or connect to the MCP server via "
                            "stdio.")
     else:
         try:
-            await contact_http_server()
+            await http_request()
         except Exception:
             raise McpError("Unable to connect to the MCP server via HTTP. "
                            "Make sure the server running.")
@@ -142,7 +142,7 @@ async def main() -> None:
     if len(args) >= 2:
         transport_type = args[1].lower().strip()
 
-    await orchestrator(transport_type)
+    await make_request(transport_type)
 
 
 if __name__ == "__main__":
