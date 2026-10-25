@@ -4,7 +4,7 @@ import subprocess
 from functools import wraps
 from typing import Any, Callable
 from src.errors import McpError
-from src.globals import MAX_FUNCTION_OUTPUT_LENGTH
+from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
 
 
 def truncate_output(func: Callable) -> Callable:
