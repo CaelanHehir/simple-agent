@@ -13,7 +13,9 @@ what was learned, what was decided, where the code stands, what's next.
 - **2026-10-22**: `safe_import` finished (submodules vs attributes, modules as
   attributes, wildcard imports).
 - **2026-10-25**: `ExecutionResult` cleanup, `execute()` finished (stdout capture,
-  "answer wins", null bytes), `final_answer` type check.
+  "answer wins", null bytes), `final_answer` type check. Then `SandboxWorker` class,
+  LLM tracebacks across steps, REPL `"single"` mode, config bounds, experiments
+  #7–10 (soft alarm vs swallowing code, partial namespace, `terminate` vs `kill`).
 
 ---
 
@@ -270,6 +272,14 @@ In order:
 - **Soft-timeout observation:** "timed out after X s" + partial stdout + a generic
   warning that variables assigned before the timeout are kept and may be incomplete.
   Rejected: listing changed names (misses in-place mutations), saying nothing.
+- **Hard-kill sequence:** `terminate()` → short grace → `kill()`. The child's setup
+  installs a `SIGTERM` handler that sends the partial stdout and exits with
+  `os._exit` (uncatchable; `sys.exit` raises `SystemExit`, which shape B swallows).
+  Helps when the soft alarm failed because the code swallows exceptions; useless for
+  long C-level ops (handlers only run between bytecodes) → `kill()` covers it. The
+  child's own modules may use `os` (the allowlist only applies to the sandbox
+  namespace). Never allow `signal` in a config. Writing from a handler mid-message
+  can corrupt the protocol → design in #14.
 - **Hard:** the parent owns a fallback timer (timeout + grace); if the child is still
   stuck, kill and respawn with an **empty namespace**, and say so explicitly in the
   observation. No replay, no snapshot.
@@ -368,8 +378,26 @@ In order:
      action **terminates the process** (no Python exception). A repeating interval
      must be disarmed (`setitimer(..., 0)`) after catching, or it fires again outside
      the `try`. Catch only the custom timeout exception, only around the exec.
-10. [ ] Parent `Popen`s a child, waits with a deadline, kills it (`terminate` vs
-    `kill`).
+10. [x] Parent `Popen`s a child, waits with a deadline, kills it (`terminate` vs
+    `kill`). Script: `src/sandbox/test.py` (written by Claude). Results:
+    - `poll()` = `None` while running; negative = killed by that signal (`-15`
+      `SIGTERM`/`terminate()`, `-9` `SIGKILL`/`kill()`).
+    - A child with `SIGTERM` → `SIG_IGN` + shape-B loop survives `terminate()`;
+      only `kill()` stops it.
+    - `wait(timeout=...)` raising `TimeoutExpired` only means the parent stopped
+      waiting: the child keeps running. A parent that exits doesn't kill its child →
+      orphans at 100% CPU (3 left over from early runs). Always stop + reap in a
+      `finally`.
+    - Dead but un-`wait()`ed child = **zombie** → reap before respawning.
+    - `Popen("python -c ...")` as one string = one program name → `FileNotFoundError`;
+      pass a list. Use `sys.executable`, not `"python"` (PATH lookup). No
+      `shell=True`.
+    - If `Popen` raises, `proc` is never bound (same as `__import__`: names bound
+      after the call returns).
+10b. [ ] **Next session, first:** Claude explains `src/sandbox/test.py` line by line
+    (two-level `try`, `getattr(proc, stop)()`, the `finally` cleanup, `SIG_IGN`,
+    the triple-quoted child program passed to `-c`, return codes). Then rewrite it by
+    hand.
 11. [ ] `setitimer` pause/resume, including remaining time ≈ 0.
 12. [ ] `json.dumps(..., indent=2)` breaks the one-line guarantee.
 
