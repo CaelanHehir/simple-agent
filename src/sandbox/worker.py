@@ -4,6 +4,7 @@
 import traceback
 import io
 from contextlib import redirect_stdout
+from typing import Literal
 from .errors import FinalAnswer
 from .models import SandboxConfig, ExecutionResult, Outcome
 from .utils import build_namespace
@@ -42,12 +43,24 @@ class SandboxWorker:
         # loop through traceback frames
         for frame in traceback.extract_tb(tb):
             if frame.filename in self._sources:
-                first = (f"  Step {frame.filename.split('-')[1].rstrip('>')}, "
-                         f"line {frame.lineno}, in {frame.name}")
-                second = "    " + self._sources[
-                    frame.filename][frame.lineno - 1].lstrip()
-                formatted.append(first)
-                formatted.append(second)
+                if (
+                    frame.lineno is not None
+                    and 0 < frame.lineno <= len(self._sources[frame.filename])
+                ):
+                    first = (
+                        f"  Step {frame.filename.split('-')[1].rstrip('>')}, "
+                        f"line {frame.lineno}, in {frame.name}"
+                        )
+                    second = "    " + self._sources[
+                        frame.filename][frame.lineno - 1].lstrip()
+                    formatted.append(first)
+                    formatted.append(second)
+                else:
+                    first = (
+                        f"  Step {frame.filename.split('-')[1].rstrip('>')}, "
+                        f"in {frame.name}"
+                        )
+                    formatted.append(first)
 
         if formatted:
             formatted.insert(0, header)
@@ -55,7 +68,11 @@ class SandboxWorker:
 
         return "\n".join(formatted)
 
-    def execute(self, source: str, mode: str) -> ExecutionResult:
+    def execute(
+            self,
+            source: str,
+            mode: Literal["exec", "single"] = "exec"
+            ) -> ExecutionResult:
         """
         """
 

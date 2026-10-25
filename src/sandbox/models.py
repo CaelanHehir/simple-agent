@@ -4,6 +4,11 @@
 import builtins
 from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .constants import (
+    MAX_EXECUTION_TIME_SECONDS, DEFAULT_EXECUTION_TIME_SECONDS,
+    MIN_EXECUTION_TIME_SECONDS, MAX_MEMORY_MB, DEFAULT_MEMORY_MB,
+    MIN_MEMORY_MB
+)
 
 
 class SandboxConfig(BaseModel):
@@ -55,8 +60,14 @@ class SandboxConfig(BaseModel):
         "/testbed", "/tmp/agent"
     ])
 
-    max_execution_time_seconds: int = Field(default=30, gt=0)
-    max_memory_mb: int = Field(default=512, gt=0)
+    max_execution_time_seconds: int = Field(
+        default=DEFAULT_EXECUTION_TIME_SECONDS,
+        ge=MIN_EXECUTION_TIME_SECONDS,
+        le=MAX_EXECUTION_TIME_SECONDS)
+    max_memory_mb: int = Field(
+        default=DEFAULT_MEMORY_MB,
+        ge=MIN_MEMORY_MB,
+        le=MAX_MEMORY_MB)
 
     @field_validator("authorized_builtins")
     @classmethod
