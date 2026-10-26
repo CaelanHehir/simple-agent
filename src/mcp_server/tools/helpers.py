@@ -2,14 +2,14 @@ import os
 import signal
 import subprocess
 from functools import wraps
-from typing import Any, Callable
+from typing import Callable
 from src.errors import McpError
 from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
 
 
 def truncate_output(func: Callable) -> Callable:
     @wraps(func)
-    def truncation(*args, **kwargs) -> Any:
+    def truncation(*args, **kwargs) -> str:
         max_len = MAX_FUNCTION_OUTPUT_LENGTH
         output = func(*args, **kwargs)
         # Don't attempt to truncate non-string content
@@ -19,16 +19,19 @@ def truncate_output(func: Callable) -> Callable:
         output_len = len(output)
         # Truncate output with explicit message
         if output_len > max_len:
-            output = output[0:max_len - 1]
             removed = output_len - max_len
+            output = output[:max_len - 1]
             output += ("...\nOutput was truncated to fit maximum allowed "
                        f"size ({max_len}). Removed {removed} characters.")
         return output
     return truncation
 
 
-def execute(command: str, workdir: str = ".",
-            timeout: float | None = None) -> str:
+def execute(command: str, workdir: str | None = None,
+            timeout: float | None = None) -> dict[str, str]:
+    if workdir is None:
+        workdir = os.environ.get("TESTBED_PATH", ".")
+
     try:
         proc = subprocess.Popen(
             command, cwd=workdir, shell=True, stdin=subprocess.DEVNULL,
@@ -39,11 +42,57 @@ def execute(command: str, workdir: str = ".",
 
     try:
         output, errors = proc.communicate(timeout=timeout)
-        return (f"stdout: {output}\nstderr: {errors}\n"
-                f"return code {proc.returncode}")
+        return {"stdout": output, "stderr": errors,
+                "return_code": proc.returncode,
+                "timed_out": False}
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    return ("Process timed out, no output received.")
+    return {"stdout": None, "stderr": None,
+            "return_code": proc.returncode,
+            "timed_out": True}
+
+
+# Helper functions for mbpp
+
+def test_code(test: str, namespace: dict) -> dict:
+    """ Runs one assertion inside a namespace containing python code. """
+    try:
+        exec(compile(test, "<test>", "exec"), namespace, namespace)
+    except AssertionError:
+        return {"status": "failed", "detail": ""}
+    except BaseException as e:
+        return {"status": "error", "detail": f"{type(e).__name__}: {e}"}
+
+    return {"status": "passed", "detail": ""}
+
+
+def test_sequence(code: str, test_list: list[str], conn) -> None:
+    """ Runs the tests in a child process. """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, 1)
+    os.dup2(devnull, 2)
+
+    ns = {}
+    try:
+        exec(compile(code, "<generated_code>", "exec"), ns, ns)
+    except BaseException as e:
+        conn.send({"success": False, "output": f"{type(e).__name__}: {e}"})
+        return
+
+    failures = []
+    for number, test in enumerate(test_list, 1):
+        result = test_code(test, ns)
+        if result["status"] == "failed":
+            failures.append(f"Test #{number} failed: {test}")
+        elif result["status"] == "error":
+            failures.append(f"Test #{number} raised {result['detail']} in: "
+                            f"{test}")
+
+    if failures:
+        conn.send({"success": False, "output": "\n".join(failures)})
+    else:
+        conn.send({"success": True,
+                   "output": f"Code passed all {len(test_list)} tests!"})
