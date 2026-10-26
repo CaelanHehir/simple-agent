@@ -10,3 +10,8 @@ class ConfigError(Exception):
 class FinalAnswer(BaseException):
     """Custom exception that will be raised by final_answer()."""
     pass
+
+
+class ToolError(BaseException):
+    """
+    """

@@ -3,6 +3,7 @@
 
 import builtins
 from enum import Enum
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .constants import (
     MAX_EXECUTION_TIME_SECONDS, DEFAULT_EXECUTION_TIME_SECONDS,
@@ -18,7 +19,11 @@ class SandboxConfig(BaseModel):
     Everything else is blocked by default.
     """
 
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        validate_assignment=True
+    )
 
     authorized_builtins: list[str] = Field(default_factory=lambda: [
         # types / constructors
@@ -102,18 +107,15 @@ class ExecutionResult(BaseModel):
     """
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        validate_assignment=True
+    )
+
+    type: Literal["observation"] = "observation"
     outcome: Outcome
     stdout: str = ""
     full_traceback: str = ""
     llm_traceback: str = ""
     final_answer: str | None = None
-
-
-class ToolCall(BaseModel):
-    """
-    """
-
-
-class ToolResult(BaseModel):
-    """
-    """
