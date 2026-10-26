@@ -65,7 +65,6 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     return content
 
 
-@truncate_output
 def edit_file(filepath: str, old_str: str, new_str: str) -> None:
     """ Replace the first occurrence of string in a file with a new string.
     There should be a single occurrence of old_str in the file.
