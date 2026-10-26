@@ -1,9 +1,10 @@
 """
 """
 
-from typing import Literal, Any
+from pydantic import TypeAdapter, Field
+from typing import Literal, Any, Annotated, Union
 from enum import Enum
-from .models import SandboxModel
+from .models import SandboxModel, ExecutionResult
 
 
 class Code(SandboxModel):
@@ -42,3 +43,12 @@ class ToolResult(SandboxModel):
     outcome: ToolOutcome
     content: str
     id: int
+
+
+ParentIncoming = Annotated[
+    Union[ToolCall, ExecutionResult],
+    Field(discriminator="type")
+]
+PARENT_INCOMING_ADAPTER = TypeAdapter(ParentIncoming)
+CODE_ADAPTER = TypeAdapter(Code)
+TOOL_RESULT_ADAPTER = TypeAdapter(ToolResult)
