@@ -12,11 +12,8 @@ from .constants import (
 )
 
 
-class SandboxConfig(BaseModel):
-    """Sandbox configuration for student solutions.
-
-    Uses allowlist approach: only imports in authorized_imports are allowed.
-    Everything else is blocked by default.
+class SandboxModel(BaseModel):
+    """
     """
 
     model_config = ConfigDict(
@@ -24,6 +21,14 @@ class SandboxConfig(BaseModel):
         strict=True,
         validate_assignment=True
     )
+
+
+class SandboxConfig(SandboxModel):
+    """Sandbox configuration for student solutions.
+
+    Uses allowlist approach: only imports in authorized_imports are allowed.
+    Everything else is blocked by default.
+    """
 
     authorized_builtins: list[str] = Field(default_factory=lambda: [
         # types / constructors
@@ -103,15 +108,9 @@ class Outcome(str, Enum):
     RUNTIME = "RUNTIME_ERROR"
 
 
-class ExecutionResult(BaseModel):
+class ExecutionResult(SandboxModel):
     """
     """
-
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        validate_assignment=True
-    )
 
     type: Literal["observation"] = "observation"
     outcome: Outcome

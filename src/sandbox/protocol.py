@@ -4,32 +4,21 @@
 from pydantic import BaseModel, ConfigDict
 from typing import Literal, Any
 from enum import Enum
+from .models import SandboxModel
 
 
-class Code(BaseModel):
+class Code(SandboxModel):
     """
     """
-
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        validate_assignment=True
-    )
 
     type: Literal["code"] = "code"
     source: str
     mode: Literal["exec", "single"] = "exec"
 
 
-class ToolCall(BaseModel):
+class ToolCall(SandboxModel):
     """
     """
-
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        validate_assignment=True
-    )
 
     type: Literal["tool_call"] = "tool_call"
     name: str
@@ -46,15 +35,9 @@ class ToolOutcome(str, Enum):
     UNAVAILABLE = "UNAVAILABLE"
 
 
-class ToolResult(BaseModel):
+class ToolResult(SandboxModel):
     """
     """
-
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        validate_assignment=True
-    )
 
     type: Literal["tool_result"] = "tool_result"
     outcome: ToolOutcome
