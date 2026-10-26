@@ -4,7 +4,8 @@
 import traceback
 import io
 from contextlib import redirect_stdout
-from typing import Literal
+from typing import Literal, Any
+from .channel import Channel
 from .errors import FinalAnswer
 from .models import SandboxConfig, ExecutionResult, Outcome
 from .utils import build_namespace
@@ -14,13 +15,17 @@ class SandboxWorker:
     """
     """
 
-    def __init__(self, config: SandboxConfig) -> None:
+    def __init__(self, config: SandboxConfig, io_channel: Channel) -> None:
         """
         """
 
         self._iteration_id: int = 1
         self._sources: dict[str, list[str]] = {}
-        self._namespace, self._answer_storage = build_namespace(config)
+        self._io_channel: Channel = io_channel
+
+        n_s, a_s = build_namespace(config)
+        self._namespace: dict[str, Any] = n_s
+        self._answer_storage: dict[str, Any] = a_s
 
     def _build_compile_id(self) -> str:
         """

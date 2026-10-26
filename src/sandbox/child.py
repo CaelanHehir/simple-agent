@@ -3,7 +3,8 @@
 
 import sys
 from .models import SandboxConfig, ExecutionResult
-from .protocol import Code
+from .channel import Channel
+from .protocol import Code, CODE_ADAPTER
 from .worker import SandboxWorker
 
 
@@ -11,21 +12,17 @@ def main() -> None:
     """
     """
 
-    # read the SandboxConfig and create the worker
+    # setup
+    channel: Channel = Channel(sys.stdin, sys.stdout)
     config: SandboxConfig = SandboxConfig.model_validate_json(sys.argv[1])
-    worker: SandboxWorker = SandboxWorker(config)
+    worker: SandboxWorker = SandboxWorker(config, channel)
 
-    # save the reference to sys.stdout
-    real_stdout = sys.stdout
-
+    # main worker loop
     while True:
-        # read source code from stdin and create Code object
-        source: str = sys.stdin.readline()
-        if not source:
-            sys.exit(1)
-
-        # de-serialize the code object
-        code: Code = Code.model_validate_json(source)
+        # read Code from input channel
+        code: Code | None = channel.receive(CODE_ADAPTER)
+        if code is None:
+            sys.exit(0)
 
         # execute the code
         exec_res: ExecutionResult = worker.execute(
@@ -33,10 +30,8 @@ def main() -> None:
             mode=code.mode
         )
 
-        # serialize the ExecutionResult and send to parent
-        exec_str: str = exec_res.model_dump_json() + "\n"
-        real_stdout.write(exec_str)
-        real_stdout.flush()
+        # send the execution result to the output channel
+        channel.send(exec_res)
 
 
 if __name__ == "__main__":

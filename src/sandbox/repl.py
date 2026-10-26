@@ -4,6 +4,7 @@
 import traceback
 import codeop
 import sys
+from .channel import Channel
 from .models import SandboxConfig
 from .utils import print_exec_result
 from .worker import SandboxWorker
@@ -14,7 +15,8 @@ def repl_interface(config: SandboxConfig) -> None:
     """
 
     print("\nLauching interactive sandbox...")
-    worker = SandboxWorker(config)
+    channel = Channel(sys.stdin, sys.stdout)
+    worker = SandboxWorker(config, channel)
     buffer: list[str] = []
 
     try:
