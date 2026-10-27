@@ -106,6 +106,8 @@ class Outcome(str, Enum):
     SUCCESS = "SUCCESS"
     COMPILE = "COMPILE_ERROR"
     RUNTIME = "RUNTIME_ERROR"
+    HALTED = "HALTED"
+    RESET = "RESET"
 
 
 class ExecutionResult(SandboxModel):
@@ -116,5 +118,5 @@ class ExecutionResult(SandboxModel):
     outcome: Outcome
     stdout: str = ""
     full_traceback: str = ""
-    llm_traceback: str = ""
+    llm_error: str = ""
     final_answer: str | None = None

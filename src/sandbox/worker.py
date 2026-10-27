@@ -93,14 +93,14 @@ class SandboxWorker:
             return ExecutionResult(
                 outcome=Outcome.COMPILE,
                 full_traceback="".join(traceback.format_exception(e)),
-                llm_traceback="".join(
+                llm_error="".join(
                     traceback.format_exception_only(type(e), e))
             )
 
         # create the stdout buffer
         buffer = io.StringIO()
         full_traceback = ""
-        llm_traceback = ""
+        llm_error = ""
         outcome = Outcome.SUCCESS
 
         # exec the code
@@ -112,17 +112,17 @@ class SandboxWorker:
         except Exception as e:
             outcome = Outcome.RUNTIME
             full_traceback = "".join(traceback.format_exception(e))
-            llm_traceback = self._format_user_traceback(e)
+            llm_error = self._format_user_traceback(e)
 
         # check answer
         if self._answer_storage["answer"] is not None:
             outcome = Outcome.SUCCESS
-            llm_traceback = ""
+            llm_error = ""
 
         return ExecutionResult(
             outcome=outcome,
             stdout=buffer.getvalue(),
             full_traceback=full_traceback,
-            llm_traceback=llm_traceback,
+            llm_error=llm_error,
             final_answer=self._answer_storage["answer"]
         )
