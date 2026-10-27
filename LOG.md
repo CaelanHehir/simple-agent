@@ -16,6 +16,11 @@ what was learned, what was decided, where the code stands, what's next.
   "answer wins", null bytes), `final_answer` type check. Then `SandboxWorker` class,
   LLM tracebacks across steps, REPL `"single"` mode, config bounds, experiments
   #7–10 (soft alarm vs swallowing code, partial namespace, `terminate` vs `kill`).
+- **2026-10-26**: started `child.py` and drifted off the to-do on purpose. Reading
+  stdin properly led to a real transport layer: `Channel` class (NDJSON), `TypeAdapter`s
+  and the parent union in `protocol.py`, the worker takes the channel. Child main loop
+  works by hand (persistence checked). Designed the `Sandbox` parent API. Lots of
+  streams/pipes/typing concepts along the way.
 
 ---
 
@@ -23,6 +28,7 @@ what was learned, what was decided, where the code stands, what's next.
 - **Packaging:** hatchling, `packages = ["src/sandbox"]`, entry point
   `sandbox.__main__:main`. `uv run sandbox` works.
 - **CLI:** `config_path` (optional), `--mcp-stdio`, `--mcp-server`.
+- **Models:** all inherit `SandboxModel` (shared `ConfigDict`).
 - **`SandboxConfig`:** `extra="forbid"`, `strict=True`, numeric fields bounded by
   MIN/MAX constants (`constants.py`), `authorized_builtins` validated against
   `builtins`. `sandbox_template.json` == defaults.
@@ -31,21 +37,46 @@ what was learned, what was decided, where the code stands, what's next.
 - **`build_namespace(config) -> (namespace, answer_storage)`:** restricted
   `__builtins__`, `check_auth_import`, `safe_import`, `final_answer`.
 - **`safe_import`:** done and tested (see Imports below).
-- **`ExecutionResult`:** `outcome: Outcome` (required; `success` / `syntax_error` /
-  `runtime_error`), `stdout`, `full_traceback`, `llm_traceback` (all `str`, `""` =
-  nothing), `final_answer: str | None`.
-- **Files:** `utils.py` (`build_namespace`), `worker.py` (`SandboxWorker`), `repl.py`.
-- **`SandboxWorker(config)`:** builds namespace + storage itself; private step counter
-  (from 1) and `_sources`; `_format_user_traceback(e)` fills `llm_traceback` on
-  runtime errors (sandbox frames only, with code lines, across steps).
-- **`SandboxWorker.execute(source)`:** resets the storage, compiles
+- **`ExecutionResult`** (`models.py`, `type: "observation"`): `outcome: Outcome`
+  (`SUCCESS` / `COMPILE_ERROR` / `RUNTIME_ERROR`), `stdout`, `full_traceback`,
+  `llm_traceback` (all `str`, `""` = nothing), `final_answer: str | None`.
+- **`protocol.py`:** `Code` (`source`, `mode`), `ToolCall` (`name`, `args`, `id`),
+  `ToolResult` (`outcome: ToolOutcome` = `SUCCESS` / `TOOL_ERROR` / `UNAVAILABLE`,
+  `content`, `id`). `ParentIncoming` = `ToolCall | ExecutionResult`, discriminated on
+  `type`. Constants: `CODE_ADAPTER`, `TOOL_RESULT_ADAPTER`, `PARENT_INCOMING_ADAPTER`.
+- **`channel.py`:** `Channel(in_stream, out_stream)`. `send(msg)` = one JSON line +
+  `\n` + flush. `receive(expected: TypeAdapter[T]) -> T | None` = `readline`, `None`
+  on EOF, `validate_json` (a `ValidationError` propagates).
+- **`child.py`:** config JSON from `argv[1]` → `Channel(sys.stdin, sys.stdout)` built
+  before the worker → loop: `receive(CODE_ADAPTER)` → `worker.execute` → `send`. EOF →
+  exit 0. Tested by hand: `x = 1` then `print(x)` works, newlines inside `stdout`
+  escaped, Ctrl-D → exit code 0.
+- **Files:** `namespace.py` (`build_namespace`, ex-`utils.py`), `worker.py`
+  (`SandboxWorker`), `repl.py` (+ `print_exec_result`), `channel.py`, `child.py`,
+  `protocol.py`. Grouped by the process they run in:
+
+  | Side | Files |
+  |---|---|
+  | **Shared** (both processes import it) | `models`, `protocol`, `channel`, `errors`, `constants` |
+  | **Child** (runs LLM code: the security boundary) | `child`, `worker`, `namespace` |
+  | **Parent** (CLI, REPL, `Sandbox`) | `__main__`, `args`, `loader`, `repl`, `sandbox` (to come) |
+
+  Flat package for now; split into subpackages along these lines only if it grows.
+  `test.py` is an experiment script → to move out of the package.
+- **`SandboxWorker(config, io_channel)`:** builds namespace + storage itself, stores the
+  channel (unused until the tool wrappers exist); private step counter (from 1) and
+  `_sources`; `_format_user_traceback(e)` fills `llm_traceback` on runtime errors
+  (sandbox frames only, with code lines, across steps).
+- **`SandboxWorker.execute(source, mode="exec")`:** resets the storage, compiles
   (`SyntaxError`/`ValueError` → early return), captures stdout, catches `FinalAnswer`
   and `Exception`, applies "answer wins", builds one result at the end. Tested on
   print / runtime error / answer / swallowed answer + crash / bad answer type /
   storage reset / syntax / null byte; `KeyboardInterrupt` propagates.
 - **`final_answer`:** rejects non-`str` with `TypeError` before storing.
 - **REPL:** works (multiline, history, `exit`/EOF, Ctrl+C); prints the raw
-  `ExecutionResult` (temporary).
+  `ExecutionResult` (temporary). Still runs the worker **in-process** with a stopgap
+  `Channel(sys.stdin, sys.stdout)` (a tool call would wait for a `ToolResult` typed on
+  the keyboard) → to be rebuilt on top of `Sandbox`.
 
 ---
 
@@ -55,9 +86,12 @@ what was learned, what was decided, where the code stands, what's next.
 - `exec(code, namespace)` with **one dict passed as globals** (so comprehensions and
   closures resolve); reusing the same dict makes variables persist.
 - `compile` modes: `"single"` echoes expressions (human REPL), `"exec"` doesn't
-  (agent blocks). `codeop.compile_command` only answers "is the input complete?";
+  (agent blocks: `().__class__` as a bare expression shows nothing, wrap it in
+  `print`). `codeop.compile_command` only answers "is the input complete?";
   `compile(source, "<sandbox>", "exec")` produces the code that runs and gives a known
   filename for frame filtering.
+- `"single"` side effect: `sys.displayhook` writes `_` to the **real** `builtins`
+  (host state).
 - Pseudo-filenames like `"<sandbox>"` have no source on disk: tracebacks show line
   numbers but not code.
 - Traceback to string: `"".join(traceback.format_exception(e))` (3.10 single-arg
@@ -70,11 +104,19 @@ what was learned, what was decided, where the code stands, what's next.
 - **Swallowing vs handling:** an inner layer catching an exception it doesn't own is
   swallowing (forbidden for `KeyboardInterrupt`); the REPL's top-level handler owns
   that decision. `except Exception` lets `KeyboardInterrupt`/`SystemExit` through.
+- **Catch only where you can act.** A layer that can't do anything useful about an
+  exception (e.g. `Channel` on a `ValidationError`) lets it propagate to the caller
+  that has the context.
+- A **caught** exception prints nothing. stderr only gets written by an *uncaught*
+  exception (`sys.excepthook`), explicit `file=sys.stderr`, `warnings`, or
+  unconfigured `logging`.
 
 ### Why in-process restriction isn't a wall
 - With `__builtins__ = {'print': print}`, `().__class__.__bases__[0].__subclasses__()`
   still reaches the whole class graph, and `<function>.__globals__` hands back the real
-  builtins and `os.environ` (API keys). Proved in our own code.
+  builtins and `os.environ` (API keys). Proved in our own code, and again on
+  2026-10-26 through the child (`SystemExit` isn't a builtin, but it's reachable via
+  `BaseException.__subclasses__()`).
 - Any timeout implemented by raising inside the code can be caught
   (`except BaseException`, `finally: while True`) → the hard limit must come from
   outside.
@@ -99,6 +141,8 @@ what was learned, what was decided, where the code stands, what's next.
   field): defaults may be more permissive than what was meant.
 - Three distinct load errors: `OSError` (file), `JSONDecodeError` (syntax),
   `ValidationError` (content; `.errors()` lists all of them).
+- `model_validate_json` parses the **text** it's given; it never opens a path
+  (`'sandbox_template.json'` → `json_invalid`).
 - `/testbed` and `/tmp/agent` are absolute paths. `/testbed` comes from the SWE-bench
   container; macOS root is read-only, so local tests use a config with local dirs.
 
@@ -151,16 +195,79 @@ what was learned, what was decided, where the code stands, what's next.
   `spawn` starts fresh; defaults differ macOS/Linux on 3.10.
 - **pickle stores functions by reference** (module + name): a function defined by
   `exec` can't be pickled → state can't be shipped between processes.
-- **Framing:** `json.dumps` (no `indent`) is always one line → NDJSON is safe. Always
-  flush, or both sides deadlock.
+- **`Popen` lessons (experiment #10, `src/sandbox/test.py`):**
+  - `poll()` = `None` while running; negative = killed by that signal (`-15`
+    `SIGTERM`/`terminate()`, `-9` `SIGKILL`/`kill()`).
+  - A child with `SIGTERM` → `SIG_IGN` + shape-B loop survives `terminate()`; only
+    `kill()` stops it.
+  - `wait(timeout=...)` raising `TimeoutExpired` only means the parent stopped
+    waiting: the child keeps running. A parent that exits doesn't kill its child →
+    orphans at 100% CPU. Always stop + reap in a `finally`.
+  - Dead but un-`wait()`ed child = **zombie** → reap before respawning.
+  - `Popen("python -c ...")` as one string = one program name → `FileNotFoundError`;
+    pass a list. Use `sys.executable`, not `"python"` (PATH lookup). No `shell=True`.
+  - If `Popen` raises, `proc` is never bound (names bound after the call returns).
+- **`communicate(input=...)`** writes, **closes stdin** (= EOF for the child), waits
+  for exit, collects output. One-shot: a second call with input raises `ValueError`.
+  Calling it again *without* input after `TimeoutExpired` collects what's left. →
+  Fine for one process per execution, useless for a persistent child.
+- **Ctrl-C** sends `SIGINT` to the whole **foreground process group**. `Popen`
+  children join the parent's group by default (unless `start_new_session=True`) →
+  parent *and* child get it.
+
+### Streams and pipes
+- **fd table:** 0 = stdin, 1 = stdout, 2 = stderr. With `stdin=PIPE, stdout=PIPE`,
+  the child's fd 0/1 are pipe ends; run by hand, they're the terminal. Same code,
+  different destination.
+- `sys.stdin` / `sys.stdout` are **already-open** file objects (`io.TextIOWrapper`
+  around fd 0/1). `open()` takes a path or an int fd, not a file object
+  (`open(sys.stdin)` → `TypeError`). A `with` block **closes** what it opened: closing
+  fd 0 can't be undone → use their methods directly, no `open`, no `with`.
+- `read()` = until EOF (blocks forever on a pipe that stays open); `readline()` = one
+  line, `""` only at EOF → the right call for newline framing.
+- **Flushing is the writer's job:** each side flushes after each message it writes;
+  a reader has nothing to flush.
+- `print()` ≈ `sys.stdout.write(... + "\n")`.
+- **Names vs objects:** `redirect_stdout` only rebinds the *name* `sys.stdout` (fd 1
+  untouched). `print` looks the name up at call time. A reference saved **before**
+  any exec keeps pointing at the pipe (`a = [1]; b = a; a = [2]` → `b` is `[1]`).
+  Anything writing to fd 1 directly (`sys.__stdout__`, `os.write(1, ...)`,
+  subprocesses) bypasses the redirect.
+- **Framing:** `model_dump_json()` / `json.dumps` with no `indent` is always one line;
+  newlines *inside* strings are escaped (`"stdout":"1\n"`) → NDJSON is safe. `indent=`
+  breaks it.
 - **Tagged unions:** one Pydantic model per message kind with a `type: Literal[...]`,
   plus a discriminated union. No fat model full of optionals.
 
+### Typing and Pydantic adapters
+- Stream hint = **`typing.TextIO`** (`io` has no `TextIO`). Runtime class
+  `io.TextIOWrapper`; `io.StringIO` also satisfies it (handy for tests).
+- **Generics:** `TypeAdapter[Code]` = "an adapter that validates into `Code`", like
+  `list[int]`. A `TypeVar` links a parameter to the return type
+  (`receive(expected: TypeAdapter[T]) -> T | None`). Static only: ignored at runtime.
+  Unbound `TypeVar` there, because a union isn't a `SandboxModel` subclass.
+- **`TypeAdapter`** gives validation methods to *any* type, unions included (a union
+  has no `.model_validate_json`). `validate_json` = parse + validate in one step;
+  surrounding whitespace (the trailing `\n`) is ignored.
+- **Discriminated union:** `Annotated[Union[A, B], Field(discriminator="type")]` →
+  Pydantic reads `type` first and validates against that model only; unknown `type` →
+  one clear `ValidationError`.
+- **Naming:** a type alias is a type → `CapWords` (`ParentIncoming`); module-level
+  adapter instances are constants → `UPPER_SNAKE` (`CODE_ADAPTER`).
+- Building a `TypeAdapter` builds a validator → create each one **once** at module
+  level (immutable + costly + identical every time).
+
 ### Timeout and signals
 - A signal handler can raise at the current bytecode: it unwinds out of `exec`, the
-  child survives, and the namespace keeps step N's partial changes.
+  child survives, and the namespace keeps step N's partial changes (no rollback,
+  half-done mutations stay).
 - Limits: catchable by the code; long C-level ops (`10 ** 10 ** 8`) never yield;
   handlers only run in the main thread.
+- No signal turned into a Python exception can stop code that catches everything
+  (`while True: try: ... except BaseException: pass`) → the hard kill is required.
+- `setitimer` without `interval` fires **once**. A repeating interval must be disarmed
+  (`setitimer(..., 0)`) after catching. Without `signal.signal(SIGALRM, handler)`, the
+  default action **terminates the process**.
 - Don't use `KeyboardInterrupt` for the timeout (must propagate, must be
   distinguishable from Ctrl+C) → custom exception.
 - `SIGKILL` can't be caught: a hard-killed child loses its namespace and in-memory
@@ -176,21 +283,53 @@ what was learned, what was decided, where the code stands, what's next.
 - **Subprocess**, not multiprocessing: one long-lived child (`Popen`, scrubbed `env=`,
   no API keys) owns the persistent namespace. The parent holds the keys and the loop
   and never execs LLM code. Rejected: fresh child per step + pickled state.
+- **Persistent child** confirmed on 2026-10-26 (the LLM defines a function in step 1
+  and calls it in step 3) → long-lived pipes with framing, no `communicate()`.
 - **Lifetimes:** one child **per task**, alive across all its iterations (new task →
   new child: no leaks between tasks, reproducible runs). Inside it, one worker object
-  (`execute(source)` method) holds the namespace, `answer_storage`, step counter and
-  sources: all persist across steps (only the storage *value* is reset per
-  `execute()`). Everything resets only with a new worker (new task or respawn after a
-  hard kill).
-- **Layers:** Orchestrator ⇄ Sandbox parent ⇄ Child. The orchestrator and the REPL
+  holds the namespace, `answer_storage`, step counter and sources: all persist across
+  steps (only the storage *value* is reset per `execute()`). Everything resets only
+  with a new worker (new task or respawn after a hard kill).
+- **Layers:** Orchestrator ⇄ `Sandbox` (parent) ⇄ Child. The orchestrator and the REPL
   only see `execute(code) → ExecutionResult`.
+- **The REPL spawns a child too**, like the agent: same limits, `"single"` passed
+  through `Code.mode`. Both use the same `Sandbox` component.
+- **`Sandbox` API:** `Sandbox(config)` spawns the child in `__init__`;
+  `execute(source, mode="exec") -> ExecutionResult` **always** returns a result (even
+  after a kill: message + partial output); `close()` + context manager
+  (`__enter__` returns `self`, `__exit__` calls `close()`): the child and the MCP
+  connection are resources. Owns the MCP client.
 - **Core vs callers:** `execute(source, namespace)` holds compile, exec, exception
   handling, frame filtering, logging. The REPL (input, prompts, `codeop`, exit/EOF,
   Ctrl+C, printing) and the future agent worker both call it. The worker does not
   drive the REPL through stdin.
-- **Channel:** child stdin/stdout, NDJSON, typed messages. Parent → child: `code`,
-  `tool_result` (shutdown?). Child → parent: `tool_call`, `observation`. User prints
-  are redirected inside the child so they never mix with protocol messages.
+
+### Channel and protocol
+- **What vs how:** `protocol.py` = message models + adapters (data, no I/O);
+  `channel.py` = transport (streams, framing, flush). The channel knows nothing about
+  message kinds; dispatch (`isinstance(msg, ToolCall)`) belongs to the caller. Test:
+  "would the parent-side instance need exactly the same code?" → channel.
+- Parent → child: `code`, `tool_result`. Child → parent: `tool_call`, `observation`.
+  User prints are redirected inside the child so they never mix with protocol
+  messages.
+- **`receive` accepts only what's expected at that point**, via a `TypeAdapter`
+  argument. Child: `CODE_ADAPTER` in the main loop, `TOOL_RESULT_ADAPTER` in the tool
+  wrappers → **no child union** (a `ToolResult` in the main loop is a violation).
+  Parent during exec: `PARENT_INCOMING_ADAPTER` (it can't know which comes next).
+  Rejected: `receive(expected: type[T])` (can't express the union), accepting both
+  (`type[T] | TypeAdapter[T]`), two methods.
+- **Bad message = bug in our own code** (the parent builds every message) → no catch
+  in the child or the channel; `ValidationError` crashes loudly. The parent must
+  notice a dead child (`receive` → `None`) and raise a clear error.
+- **EOF on the child's stdin = normal shutdown → exit code 0.**
+- Config reaches the child as a **JSON string in argv** (`config.model_dump_json()`),
+  not a file path: one source of truth, nothing on disk.
+- The child builds its `Channel` **once, before any exec**, from `sys.stdin` and the
+  real `sys.stdout`; every protocol message goes through it. The worker gets it **via
+  its constructor** (explicit, testable with `StringIO`).
+- `SystemExit` doesn't need to be a sandbox builtin: the subject's rule is about not
+  **swallowing** it (`except Exception` already complies), not about letting the LLM
+  raise it.
 
 ### Config
 - `ConfigDict(extra="forbid", strict=True)`; numeric fields `> 0` with upper bounds as
@@ -200,8 +339,8 @@ what was learned, what was decided, where the code stands, what's next.
   paused), memory 64 / 512 / 1024 MB. They catch typos and unit mix-ups (fail
   closed); max ≥ default or the default config is invalid. Memory min is
   **provisional**: RSS-based (bare interpreter 13.6 MB, + pydantic + default
-  allowlist 20.7 MB, macOS); re-measure under `RLIMIT_AS` in Docker (#18), where
-  virtual size ≫ RSS.
+  allowlist 20.7 MB, macOS); re-measure under `RLIMIT_AS` in Docker, where virtual
+  size ≫ RSS.
 - No file → defaults. File given but invalid → clean message, no traceback, non-zero
   exit.
 - `sandbox_template.json` mirrors the defaults; test configs use visibly different
@@ -260,13 +399,15 @@ In order:
   sources kept in the worker's own `_sources` (filename → lines), not `linecache`.
   Frames kept = filename in `_sources` (host and library frames dropped: noise + host
   path leak; the exception line still carries library messages). Format mirrors
-  Python's (`  Step N, line M, in f` + 4-space code line). Needed because functions
-  from step 2 can fail in step 5, and a fixed filename can't tell sources apart.
+  Python's (`  Step N, line M, in f` + 4-space code line). Invalid `lineno` → frame
+  line without the code line.
 - `compile()` raises `ValueError` on null bytes on 3.10 (`SyntaxError` from 3.12) →
   caught with `SyntaxError`, both in `execute()` and around `codeop` in the REPL.
 - REPL prompts are plain (`>>> ` / `... `): libedit mangles colored prompts.
 
 ### Timeout
+- **Two timers:** soft in the child, hard in the parent. MCP waiting time counts for
+  **neither** (both pause during a tool call).
 - **Soft:** the child owns the alarm; the handler raises a custom timeout exception;
   child and namespace survive.
 - **Soft-timeout observation:** "timed out after X s" + partial stdout + a generic
@@ -279,26 +420,29 @@ In order:
   long C-level ops (handlers only run between bytecodes) → `kill()` covers it. The
   child's own modules may use `os` (the allowlist only applies to the sandbox
   namespace). Never allow `signal` in a config. Writing from a handler mid-message
-  can corrupt the protocol → design in #14.
+  can corrupt the protocol.
 - **Hard:** the parent owns a fallback timer (timeout + grace); if the child is still
   stuck, kill and respawn with an **empty namespace**, and say so explicitly in the
-  observation. No replay, no snapshot.
+  observation (in agnostic terms). No replay, no snapshot.
 
 ### MCP
 - The MCP connection lives in the **parent** (survives child deaths; separate security
-  domain). In the child, each tool is a **proxy wrapper** that sends a `tool_call` and
-  blocks until the matching `tool_result`.
+  domain; the child has no network). In the child, each tool is a **proxy wrapper**
+  that sends a `tool_call` and blocks until the `tool_result`, then returns to the LLM
+  code as a normal function call.
 - Tools are discovered at runtime; wrappers and the sandbox manual are generated from
   the same schema. MCP tools run outside the sandbox.
-- Every `tool_call`/`tool_result` carries a per-call ID.
+- **Tool errors** (`TOOL_ERROR` / `UNAVAILABLE`): the wrapper **returns a string**,
+  clearly marked as an error (fixed prefix), rather than raising.
+- Every `tool_call`/`tool_result` carries a per-call ID. With one call in flight it's
+  only a sanity check; it becomes essential if threads are allowed or if a stale
+  reply arrives after the parent gave up on a slow MCP call.
 - The child **pauses its alarm** during tool calls (pause before `try`, resume in
   `finally`).
 
 ---
 
 ## Open questions
-
-**Execution / results**
 
 **Security layers**
 - Transitive module access without an import (`typing.sys`, `random._os`): AST rule on
@@ -319,106 +463,85 @@ In order:
 - Child startup: what `-S` / `-I` change.
 
 **Process / timeout / MCP**
+- Parent waiting with a deadline: `readline()` has no timeout → `selectors` on
+  `proc.stdout`, or a reader thread + queue?
+- Timeout exception base class: `Exception` gets swallowed by the LLM's own
+  `except Exception`; `BaseException` gets past `worker.py`'s `except Exception`. Where
+  is it caught?
+- `Outcome` value(s) for soft timeout and hard kill.
 - Grace period: how long? config field or constant?
 - Resume with remaining time ≈ 0: re-arm with a minimum, or time out right away?
-- The parent's fallback timer must also pause during tool calls. What if an MCP tool
-  never returns?
-- Tool error (MCP error, dead server): how it's encoded in `tool_result`, what the
-  wrapper raises.
+- A hung MCP server: separate per-tool-call limit? (then the stale-reply case is real)
 - Mismatched call ID: discard or raise? ID = counter or `uuid`?
 - How the child gets the tool list to build its wrappers.
-- Partial output after a hard kill: the child's `StringIO` dies with it. How does the
-  parent still get it?
-- One message union per direction?
+- Worker: `build_namespace` runs before the channel is stored, but the wrappers live
+  in the namespace and need the channel → reorder or pass the channel in.
+- `SystemExit` / `SIGINT` sent to the child only (not Ctrl-C): the parent sees the
+  child vanish. Shutdown, or "execution failed, respawn"?
+- What the parent does with the child's stderr (pipe it and read it? inherit?). A
+  piped stderr that's never read can fill up and block the child.
 
 ---
 
 ## To-do
 
-### Now: finish the execution core
-1. [x] **Bug:** `"*" in fromlist` runs before the `fromlist is not None` guard →
-   `import math` raises `TypeError`.
-2. [x] Clean up `ExecutionResult`: one type per field (no `str | list[str]`), an
-   explicit outcome field (room for timeout/killed later), `final_answer` as
-   `Optional` ("never called" ≠ `""`).
-3. [x] Finish `execute()`: runtime-error return, success return, `except FinalAnswer`
-   (+ reading `answer_storage`), stdout capture. Remove the debug `print`.
-4. [x] Write `format_user_traceback` (frames from `<sandbox>` only).
-   - [x] Guard the line lookup in `_format_user_traceback`: `lineno` `None` →
-     `TypeError`, too big → `IndexError` (both escape `execute()` and crash the
-     worker), `0` → index `-1` = silently the wrong line. Invalid → print the frame
-     line without the code line.
-5. [x] REPL prints the `ExecutionResult` (`print_exec_result`). REPL compiles in
-   `"single"` (echoes `2 + 2`), agent in `"exec"`: `execute(source, mode:
-   Literal["exec", "single"] = "exec")`. `Literal` is static only; a bad mode reaching
-   `compile()` would be reported as a syntax error. Side effect of `"single"`:
-   `sys.displayhook` writes `_` to the **real** `builtins` (host state, see #17).
-6. [x] `SandboxConfig`: upper bounds as named constants.
+### Done (details in the sections above)
+- Execution core: `safe_import`, `ExecutionResult`, `execute()`, LLM tracebacks, REPL
+  `"single"`, config bounds.
+- Process experiments: soft alarm, swallowing code, partial namespace,
+  `terminate`/`kill` (`test.py`).
+- Message models (`Code`, `ToolCall`, `ToolResult`, `ExecutionResult`) and adapters.
+- `Channel`; child main loop (receive → execute → send, EOF → 0); worker takes the
+  channel.
 
-### Next: process model (experiments in a scratch file, `uv run python`)
-7. [x] Signal handler + custom exception against `while True: pass`. → Stops it.
-8. [x] Same against a `try/except BaseException: pass` loop (expected to fail →
-   confirms the hard kill). → Depends on where the `try` is:
-   - `try` **outside** the loop: the exception breaks the loop, gets swallowed, code
-     continues after the `try` → looks like the timeout worked.
-   - `try` **inside** a loop (`while True: try: <loop> except BaseException: pass`):
-     every alarm is caught, even a repeating `setitimer` interval → never stops.
-     Realistic LLM shape (`while True: try: ... except: continue`).
-   - `setitimer` without `interval` fires **once**; after it's swallowed nothing
-     fires again.
-   - **Conclusion:** no signal turned into a Python exception can stop code that
-     catches everything → the parent's hard kill (`SIGKILL`, never delivered to
-     Python code) is required, not optional.
-9. [x] Namespace after a soft interrupt: `x = 1`, then `y = 2; while True: pass`.
-   Predict, then print. → `x` and `y` both present: no rollback, every statement
-   completed before the signal stays done (incl. half-done mutations like a
-   half-filled list).
-   - Setup lessons: `y = 2; while ...` is a `SyntaxError` (`;` only joins simple
-     statements, use `\n`). Without `signal.signal(SIGALRM, handler)`, the default
-     action **terminates the process** (no Python exception). A repeating interval
-     must be disarmed (`setitimer(..., 0)`) after catching, or it fires again outside
-     the `try`. Catch only the custom timeout exception, only around the exec.
-10. [x] Parent `Popen`s a child, waits with a deadline, kills it (`terminate` vs
-    `kill`). Script: `src/sandbox/test.py` (written by Claude). Results:
-    - `poll()` = `None` while running; negative = killed by that signal (`-15`
-      `SIGTERM`/`terminate()`, `-9` `SIGKILL`/`kill()`).
-    - A child with `SIGTERM` → `SIG_IGN` + shape-B loop survives `terminate()`;
-      only `kill()` stops it.
-    - `wait(timeout=...)` raising `TimeoutExpired` only means the parent stopped
-      waiting: the child keeps running. A parent that exits doesn't kill its child →
-      orphans at 100% CPU (3 left over from early runs). Always stop + reap in a
-      `finally`.
-    - Dead but un-`wait()`ed child = **zombie** → reap before respawning.
-    - `Popen("python -c ...")` as one string = one program name → `FileNotFoundError`;
-      pass a list. Use `sys.executable`, not `"python"` (PATH lookup). No
-      `shell=True`.
-    - If `Popen` raises, `proc` is never bound (same as `__import__`: names bound
-      after the call returns).
-10b. [ ] **Next session, first:** Claude explains `src/sandbox/test.py` line by line
-    (two-level `try`, `getattr(proc, stop)()`, the `finally` cleanup, `SIG_IGN`,
-    the triple-quoted child program passed to `-c`, return codes). Then rewrite it by
-    hand.
-11. [ ] `setitimer` pause/resume, including remaining time ≈ 0.
-12. [ ] `json.dumps(..., indent=2)` breaks the one-line guarantee.
+### Pending from before
+1. [ ] Claude explains `src/sandbox/test.py` line by line (two-level `try`,
+   `getattr(proc, stop)()`, the `finally` cleanup, `SIG_IGN`, the triple-quoted child
+   program passed to `-c`, return codes). Then rewrite it by hand.
 
-### Design (write before coding the child)
-13. [ ] Message models: `Code`, `ToolCall` (id, name, args), `ToolResult`
-    (id, result / error), `Observation` (outcome, `final_answer` Optional, partial
-    output, who builds it after a hard kill).
-14. [ ] Child main loop in plain words: one-time setup (limits, namespace, builtins,
-    imports, wrappers, handler) → wait for a message (EOF → clean exit) → arm alarm →
-    exec → disarm on every path → send the observation.
-    - [ ] Logging in the child (not required by the subject; `full_traceback` already
-      reaches `solution.json` via `sandbox_output`). Use: debugging the child,
-      surviving a hard kill. Handler on stderr or a file, **never stdout**
-      (protocol channel).
+### Now: the `Sandbox` parent (test after each step)
+2. [ ] **Spawn + basic `execute` + cleanup.** `Popen` with `sys.executable -m
+   sandbox.child <config json>`, pipes for stdin/stdout, scrubbed `env=`.
+   `Channel(proc.stdout, proc.stdin)` (order flipped vs the child). `execute` sends a
+   `Code`, receives one message. `close()` (close stdin → child exits 0, wait, kill if
+   needed) + `__enter__` / `__exit__`.
+   *Test:* script runs `x = 1` then `print(x)` through `Sandbox`.
+3. [ ] **Child death:** `receive` → `None` → clear error, reap the child.
+4. [ ] **Hard timeout (parent):** wait with a deadline, `terminate` → grace → `kill`,
+   respawn, observation says the namespace is empty.
+5. [ ] **Soft timeout (child):** `setitimer` + custom exception, partial stdout in the
+   result, new `Outcome` value; pause/resume with remaining time ≈ 0; `SIGTERM`
+   handler for the hard-kill path.
+6. [ ] **Tool calls:** parent dispatch loop on `PARENT_INCOMING_ADAPTER`; child
+   wrappers through the channel (see MCP below).
+7. [ ] **REPL refactor** onto `Sandbox` (drop the stdin `Channel` stopgap).
+8. [ ] Child logging (optional): handler on stderr or a file, **never stdout**.
+
+### Then: MCP tools
+9. [ ] Experiment: connect to `mcp_tools_mbpp.py` from a scratch file, print
+   `list_tools()` and a raw `CallToolResult` (`content` = list of blocks, `isError`).
+   Then do the same over streamable HTTP.
+10. [ ] MCP client in the parent: stdio + HTTP from the CLI flags, `list_tools` once
+    at startup, `call_tool` on each `ToolCall`. Sync child ⇄ async SDK bridge.
+11. [ ] Hand-write one wrapper (`read_file` or `run_tests`) on top of the channel:
+    args → dict (names from `inputSchema`), required check, `TypeError` in Python's own
+    wording, flatten text blocks, error → marked string. Decide: non-text blocks
+    dropped or mentioned?
+12. [ ] Generalize to `make_tool_fn(tool_name, schema)`: a factory, not a closure
+    defined straight in the loop (late binding: all wrappers would call the last
+    tool). Handle a schema without `required`. Set `__name__` / `__doc__`.
+    - [ ] Warm-up: predict then run `[f() for f in [lambda: i for i in range(3)]]`.
+    - [ ] Decide: wrappers in `namespace["__builtins__"]` or `namespace`? (What if the
+      LLM writes `read_file = 3`?)
+13. [ ] Sandbox manual generated from the same tool list (name, description,
+    params), plus `final_answer`.
 
 ### Later: remaining security layers
-15. [ ] Read the audit hooks docs and PEP 578; list events for imports, files,
+14. [ ] Read the audit hooks docs and PEP 578; list events for imports, files,
     network.
-16. [ ] Decide on transitive module access (see open questions).
-17. [ ] Mitigate known escapes (`__subclasses__`, `__class__.__mro__`, `getattr`
-    chains; ISSUES.md #14). Goal = block the obvious paths, not prevent everything:
+15. [ ] Decide on transitive module access (see open questions).
+16. [ ] Mitigate known escapes (`__subclasses__`, `__class__.__mro__`, `getattr`
+    chains). Goal = block the obvious paths, not prevent everything:
     - builtins: keep `getattr`, `setattr`, `delattr`, `vars`, `globals`, `locals`,
       `dir`, `type`, `object` out of the default list; decide what happens if a config
       adds them back;
@@ -427,7 +550,7 @@ In order:
     - attack snippets first: `__subclasses__` walk, `__globals__`,
       `"{0.__class__}".format(x)` (no `ast.Attribute`!); check that defining a class
       still works.
-18. [ ] Filesystem, then network, then memory.
+17. [ ] Filesystem, then network, then memory.
 
 **Method:** for each concern, write the attack snippets first, watch them succeed,
 then enforce until they fail.

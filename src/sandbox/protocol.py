@@ -49,6 +49,8 @@ ParentIncoming = Annotated[
     Union[ToolCall, ExecutionResult],
     Field(discriminator="type")
 ]
-PARENT_INCOMING_ADAPTER = TypeAdapter(ParentIncoming)
-CODE_ADAPTER = TypeAdapter(Code)
-TOOL_RESULT_ADAPTER = TypeAdapter(ToolResult)
+PARENT_INCOMING_ADAPTER: TypeAdapter[ParentIncoming] = TypeAdapter(
+    ParentIncoming
+    )
+CODE_ADAPTER: TypeAdapter[Code] = TypeAdapter(Code)
+TOOL_RESULT_ADAPTER: TypeAdapter[ToolResult] = TypeAdapter(ToolResult)

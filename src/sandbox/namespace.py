@@ -6,25 +6,8 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import Any, Mapping, Sequence
 from types import ModuleType
-from .models import SandboxConfig, ExecutionResult
+from .models import SandboxConfig
 from .errors import FinalAnswer
-
-
-def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
-    """
-    """
-
-    to_print: list[str] = []
-    to_print.append(result.stdout)
-    if verbose:
-        to_print.append("\nExecutionResult:\n")
-        to_print.append(f"\tOutcome: {result.outcome.value}\n")
-        to_print.append("\tstdout: " + result.stdout)
-        to_print.append(f"\tstderr: {result.full_traceback}\n")
-        to_print.append(f"\tllm_traceback: {result.llm_traceback}\n")
-        to_print.append(f"\tfinal_answer: {result.final_answer}")
-
-    print("".join(to_print))
 
 
 def build_namespace(
@@ -57,7 +40,7 @@ def build_namespace(
 
         return False
 
-    # build safe import
+    # safe import replacement
     def safe_import(
             name: str,
             globals: Mapping[str, object] | None = None,
@@ -68,7 +51,6 @@ def build_namespace(
         """
         """
 
-        # import check
         if level != 0:
             raise ImportError(
                 f"{name!r} module is not allowed, "
@@ -86,9 +68,10 @@ def build_namespace(
                     "the names you need explicitly."
                 )
             parent = import_module(name)
-            is_package = (
-                parent.__spec__.submodule_search_locations is not None
-                )
+            if parent.__spec__ is not None:
+                is_package = (
+                    parent.__spec__.submodule_search_locations is not None
+                    )
             for item in fromlist:
                 full_name = name + "." + item
                 if is_package and find_spec(full_name):
@@ -114,7 +97,6 @@ def build_namespace(
 
     namespace["__builtins__"]["__import__"] = safe_import
 
-    # build final answer
     def final_answer(answer: str) -> None:
         """"""
 

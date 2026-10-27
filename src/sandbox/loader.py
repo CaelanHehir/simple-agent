@@ -2,46 +2,45 @@
 """
 
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 from typing import Optional
 from .models import SandboxConfig
 from .errors import ConfigError
+
+
+def _format_loc(loc: tuple[str | int, ...]) -> str:
+    """
+    """
+
+    pieces = [f"[{k}]" if isinstance(k, int) else f".{k}" for k in loc]
+    path = "".join(pieces).lstrip(".")
+
+    return path + ": " if path else ""
+
+
+def _format_error(e: ErrorDetails) -> str:
+    """
+    """
+
+    if e['type'] == 'json_invalid':
+        return e['msg']
+    if e['type'] == 'value_error':
+        return str(e['ctx']['error'])
+    prefix = _format_loc(e['loc'])
+
+    return prefix + e['msg'] + f" (got {e['input']!r})"
 
 
 def format_validation_error(exc: ValidationError, path: str) -> str:
     """
     """
 
-    error_msgs: list[str] = []
-    error_count: int = exc.error_count()
+    count = exc.error_count()
 
-    if error_count == 1:
-        error_msgs.append(f"{error_count} error in {path!r}:")
-    else:
-        error_msgs.append(f"{error_count} errors in {path!r}:")
-    for error in exc.errors():
-        # print(error['type'])
-        if error['type'] == 'json_invalid':
-            error_msgs.append(f"\t- {error['msg']}")
-            continue
-        elif error['type'] == 'value_error':
-            error_msgs.append(f"\t- {str(error['ctx']['error'])}")
-            continue
-        error_key = ""
-        for key in error['loc']:
-            if isinstance(key, int):
-                error_key += f"[{key}]"
-                continue
-            if not error_key:
-                error_key += key
-            else:
-                error_key += f".{key}"
-        if error_key:
-            error_key += ": "
-        error_msgs.append(
-            f"\t- {error_key}{error['msg']} (got {error['input']!r})."
-        )
+    header = f"{count} error{'s' if count != 1 else ''} in {path!r}:"
+    lines = ["\t- " + _format_error(e) for e in exc.errors()]
 
-    return "\n".join(error_msgs)
+    return "\n".join([header] + lines)
 
 
 def load_sandbox_config(path: Optional[str]) -> SandboxConfig:

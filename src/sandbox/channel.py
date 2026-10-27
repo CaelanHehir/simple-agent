@@ -17,14 +17,14 @@ class Channel:
         """
         """
 
-        self._in_stream: TextIO = in_stream
-        self._out_stream: TextIO = out_stream
+        self._in_stream = in_stream
+        self._out_stream = out_stream
 
     def send(self, msg: SandboxModel) -> None:
         """
         """
 
-        serialized_msg: str = msg.model_dump_json() + "\n"
+        serialized_msg = msg.model_dump_json() + "\n"
         self._out_stream.write(serialized_msg)
         self._out_stream.flush()
 
@@ -32,7 +32,7 @@ class Channel:
         """
         """
 
-        line: str = self._in_stream.readline()
+        line = self._in_stream.readline()
         if not line:
             return None
 

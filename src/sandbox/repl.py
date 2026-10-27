@@ -5,16 +5,31 @@ import traceback
 import codeop
 import sys
 from .channel import Channel
-from .models import SandboxConfig
-from .utils import print_exec_result
+from .models import SandboxConfig, ExecutionResult
 from .worker import SandboxWorker
+
+
+def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
+    """
+    """
+
+    to_print: list[str] = []
+    to_print.append(result.stdout)
+    if verbose:
+        to_print.append("\nExecutionResult:\n")
+        to_print.append(f"\tOutcome: {result.outcome.value}\n")
+        to_print.append("\tstdout: " + result.stdout)
+        to_print.append(f"\tstderr: {result.full_traceback}\n")
+        to_print.append(f"\tllm_traceback: {result.llm_traceback}\n")
+        to_print.append(f"\tfinal_answer: {result.final_answer}")
+
+    print("".join(to_print))
 
 
 def repl_interface(config: SandboxConfig) -> None:
     """
     """
 
-    print("\nLauching interactive sandbox...")
     channel = Channel(sys.stdin, sys.stdout)
     worker = SandboxWorker(config, channel)
     buffer: list[str] = []
@@ -47,5 +62,3 @@ def repl_interface(config: SandboxConfig) -> None:
                 buffer = []
     except EOFError:
         pass
-    finally:
-        print("\nShutting down interactive sandbox...")

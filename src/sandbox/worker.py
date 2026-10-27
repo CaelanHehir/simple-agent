@@ -8,7 +8,7 @@ from typing import Literal, Any
 from .channel import Channel
 from .errors import FinalAnswer
 from .models import SandboxConfig, ExecutionResult, Outcome
-from .utils import build_namespace
+from .namespace import build_namespace
 
 
 class SandboxWorker:

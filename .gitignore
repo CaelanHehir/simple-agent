@@ -15,3 +15,7 @@ subject.pdf
 
 # Mac
 .DS_Store
+
+# test files
+tests/
+src/sandbox/test.py

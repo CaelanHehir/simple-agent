@@ -2,7 +2,7 @@ import os
 from dotenv import load_dotenv
 
 
-def main():
+def main() -> None:
     load_dotenv()
 
     name = os.getenv("P1_NAME")
