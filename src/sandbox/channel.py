@@ -2,7 +2,7 @@
 """
 
 from pydantic import TypeAdapter
-from typing import TextIO, TypeVar
+from typing import IO, TypeVar
 from .models import SandboxModel
 
 
@@ -13,7 +13,7 @@ class Channel:
     """
     """
 
-    def __init__(self, in_stream: TextIO, out_stream: TextIO) -> None:
+    def __init__(self, in_stream: IO[str], out_stream: IO[str]) -> None:
         """
         """
 
@@ -39,3 +39,14 @@ class Channel:
         msg = expected.validate_json(line)
 
         return msg
+
+    def close(self) -> None:
+        """
+        """
+
+        try:
+            self._out_stream.close()
+        except BrokenPipeError:
+            # the reader is already gone: nothing left to tell it
+            pass
+        self._in_stream.close()
