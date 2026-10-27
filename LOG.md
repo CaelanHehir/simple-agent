@@ -506,6 +506,11 @@ In order:
    `Code`, receives one message. `close()` (close stdin → child exits 0, wait, kill if
    needed) + `__enter__` / `__exit__`.
    *Test:* script runs `x = 1` then `print(x)` through `Sandbox`.
+2b. [ ] **Unencodable strings crash the child.** `print("\ud800")` (lone surrogate) →
+   `model_dump_json()` raises `PydanticSerializationError` inside `channel.send` →
+   child dies. Make every string crossing the pipe UTF-8-safe in the worker
+   (`stdout`, tracebacks, `final_answer`): look at `str.encode(errors=...)`,
+   `"backslashreplace"`. *Test:* `print("\ud800")` returns a result, child alive.
 3. [ ] **Child death:** `receive` → `None` → clear error, reap the child.
 4. [ ] **Hard timeout (parent):** wait with a deadline, `terminate` → grace → `kill`,
    respawn, observation says the namespace is empty.
