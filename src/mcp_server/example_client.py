@@ -77,7 +77,7 @@ async def stdio_request() -> None:
     """
     params = StdioServerParameters(command="python",
                                    args=["-m",
-                                         "src.mcp_server.mcp_tools_mbpp",
+                                         "src.mcp_server.mcp_tools_swebench",
                                          "stdio"])
 
     async with stdio_client(params) as (read, write):
