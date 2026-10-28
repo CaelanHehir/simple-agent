@@ -1,5 +1,4 @@
-class AgentError(Exception):
-    pass
+import openai
 
 
 class TimeoutError(Exception):
