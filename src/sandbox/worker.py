@@ -98,14 +98,14 @@ class SandboxWorker:
             return ExecutionResult(
                 outcome=Outcome.COMPILE,
                 full_traceback="".join(traceback.format_exception(e)),
-                llm_error="".join(
+                llm_feedback="".join(
                     traceback.format_exception_only(type(e), e))
             )
 
         # create the stdout buffer
         buffer = io.StringIO()
         full_traceback = ""
-        llm_error = ""
+        llm_feedback = ""
         outcome = Outcome.SUCCESS
 
         # exec the code
@@ -117,12 +117,12 @@ class SandboxWorker:
         except Exception as e:
             outcome = Outcome.RUNTIME
             full_traceback = "".join(traceback.format_exception(e))
-            llm_error = self._format_user_traceback(e)
+            llm_feedback = self._format_user_traceback(e)
 
         # check answer
         if self._answer_storage["answer"] is not None:
             outcome = Outcome.SUCCESS
-            llm_error = ""
+            llm_feedback = ""
 
         # strings produced at runtime must survive the JSON encoding
         answer = self._answer_storage["answer"]
@@ -130,6 +130,6 @@ class SandboxWorker:
             outcome=outcome,
             stdout=_utf8_safe(buffer.getvalue()),
             full_traceback=_utf8_safe(full_traceback),
-            llm_error=_utf8_safe(llm_error),
+            llm_feedback=_utf8_safe(llm_feedback),
             final_answer=_utf8_safe(answer) if answer is not None else None
         )

@@ -118,5 +118,5 @@ class ExecutionResult(SandboxModel):
     outcome: Outcome
     stdout: str = ""
     full_traceback: str = ""
-    llm_error: str = ""
+    llm_feedback: str = ""
     final_answer: str | None = None

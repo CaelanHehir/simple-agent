@@ -20,7 +20,7 @@ def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
         to_print.append(f"\tOutcome: {result.outcome.value}\n")
         to_print.append("\tstdout: " + result.stdout)
         to_print.append(f"\tstderr: {result.full_traceback}\n")
-        to_print.append(f"\tllm_traceback: {result.llm_error}\n")
+        to_print.append(f"\tllm_feedback: {result.llm_feedback}\n")
         to_print.append(f"\tfinal_answer: {result.final_answer}")
 
     print("".join(to_print))

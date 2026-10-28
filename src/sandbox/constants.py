@@ -8,3 +8,5 @@ MAX_MEMORY_MB = 1024
 
 # SANDBOX PROCESS
 CHILD_CLOSE_TIMEOUT_SECONDS = 2
+# hard timer = max_execution_time_seconds + this: lets the soft timeout report
+HARD_TIMEOUT_GRACE_SECONDS = 1.5
