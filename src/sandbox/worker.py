@@ -11,6 +11,14 @@ from .models import SandboxConfig, ExecutionResult, Outcome
 from .namespace import build_namespace
 
 
+def _utf8_safe(text: str) -> str:
+    """
+    """
+
+    # lone surrogates can't be encoded: escape them as \udXXX
+    return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
 class SandboxWorker:
     """
     """
@@ -119,10 +127,12 @@ class SandboxWorker:
             outcome = Outcome.SUCCESS
             llm_error = ""
 
+        # strings produced at runtime must survive the JSON encoding
+        answer = self._answer_storage["answer"]
         return ExecutionResult(
             outcome=outcome,
-            stdout=buffer.getvalue(),
-            full_traceback=full_traceback,
-            llm_error=llm_error,
-            final_answer=self._answer_storage["answer"]
+            stdout=_utf8_safe(buffer.getvalue()),
+            full_traceback=_utf8_safe(full_traceback),
+            llm_error=_utf8_safe(llm_error),
+            final_answer=_utf8_safe(answer) if answer is not None else None
         )
