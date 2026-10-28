@@ -13,4 +13,7 @@ __pycache__
 TODO.md
 subject.pdf
 *.excalidraw
+
+# Testing
+moulinette
 test.*
