@@ -24,11 +24,12 @@ def run_tests(code: str, test_list: list[str]) -> str:
         result["output"] = "No tests were provided."
         return json.dumps(result)
 
-    # Runs test_sequence in a child process, waits up to TOOL_TIMEOUT seconds
+    # Runs test_sequence in a child process
     ctx = multiprocessing.get_context("fork")
     receiver, sender = ctx.Pipe(False)
     proc = ctx.Process(target=test_sequence, args=(code, test_list, sender))
     proc.start()
+    # Wait up to TOOL_TIMEOUT seconds for the child process output
     proc.join(TOOL_TIMEOUT)
 
     if proc.is_alive():
