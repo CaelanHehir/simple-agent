@@ -2,6 +2,7 @@ import os
 import signal
 import subprocess
 from functools import wraps
+from multiprocessing.connection import Connection
 from typing import Callable
 from src.errors import McpError
 from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
@@ -10,6 +11,8 @@ from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
 def truncate_output(func: Callable) -> Callable:
     @wraps(func)
     def truncation(*args, **kwargs) -> str:
+        """ Truncates the function's output if it exceeds the character
+        limit. """
         max_len = MAX_FUNCTION_OUTPUT_LENGTH
         output = func(*args, **kwargs)
         # Don't attempt to truncate non-string content
@@ -29,6 +32,7 @@ def truncate_output(func: Callable) -> Callable:
 
 def execute(command: str, workdir: str | None = None,
             timeout: float | None = None) -> dict[str, str]:
+    """ Runs a command safely in the specified directory. """
     if workdir is None:
         workdir = os.environ.get("TESTBED_PATH", ".")
 
@@ -69,7 +73,7 @@ def test_code(test: str, namespace: dict) -> dict:
     return {"status": "passed", "detail": ""}
 
 
-def test_sequence(code: str, test_list: list[str], conn) -> None:
+def test_sequence(code: str, test_list: list[str], conn: Connection) -> None:
     """ Runs the tests in a child process. """
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, 1)
