@@ -22,6 +22,8 @@ class Sandbox:
         """
 
         self._config = config
+        # set here, not in _spawn_child: the numbering survives resets
+        self._step = 1
         self._child: subprocess.Popen[str]
         self._channel: Channel
         self._spawn_child()
@@ -65,7 +67,7 @@ class Sandbox:
             code = self._child.wait()
             return (code, True)
 
-    def _reset_message(self, code: int, forced: bool) -> str:
+    def _reset_message(self, code: int, forced: bool, code_sent: bool) -> str:
         """
         """
 
@@ -81,10 +83,20 @@ class Sandbox:
         else:
             cause = f"exited unexpectedly (exit code {code}) and was restarted"
 
+        if code_sent:
+            status = (
+                "Your code may have partly run before that: any side "
+                "effects (files written, ...) may have happened."
+            )
+        else:
+            status = (
+                "Your code was not executed; you can send it again."
+            )
+
         return (
-            f"The execution environment {cause}. All variables, functions "
-            "and imports from previous steps are lost; redefine anything "
-            "you need."
+            f"The execution environment {cause}. {status} All variables, "
+            "functions and imports from previous steps are lost; redefine "
+            "anything you need."
         )
 
     def __enter__(self) -> "Sandbox":
@@ -109,9 +121,18 @@ class Sandbox:
         """
         """
 
-        self._channel.send(Code(source=source, mode=mode))
+        step = self._step
+        self._step += 1
 
-        result = self._channel.receive(PARENT_INCOMING_ADAPTER)
+        try:
+            self._channel.send(Code(source=source, step=step, mode=mode))
+        except BrokenPipeError:
+            # child already gone: the code never reached it
+            code_sent = False
+            result = None
+        else:
+            code_sent = True
+            result = self._channel.receive(PARENT_INCOMING_ADAPTER)
 
         # TOOLCALL ATTENTION A GERER
         if isinstance(result, ExecutionResult):
@@ -122,5 +143,5 @@ class Sandbox:
 
         return ExecutionResult(
             outcome=Outcome.RESET,
-            llm_error=self._reset_message(code, forced)
+            llm_error=self._reset_message(code, forced, code_sent)
         )

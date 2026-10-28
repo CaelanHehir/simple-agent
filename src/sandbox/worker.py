@@ -27,7 +27,6 @@ class SandboxWorker:
         """
         """
 
-        self._iteration_id: int = 1
         self._sources: dict[str, list[str]] = {}
         self._io_channel: Channel = io_channel
 
@@ -35,14 +34,11 @@ class SandboxWorker:
         self._namespace: dict[str, Any] = n_s
         self._answer_storage: dict[str, Any] = a_s
 
-    def _build_compile_id(self) -> str:
+    def _build_compile_id(self, step: int) -> str:
         """
         """
 
-        compile_id: str = f"<sandbox-{self._iteration_id}>"
-        self._iteration_id += 1
-
-        return compile_id
+        return f"<sandbox-{step}>"
 
     def _format_user_traceback(self, e: Exception) -> str:
         """
@@ -84,6 +80,7 @@ class SandboxWorker:
     def execute(
             self,
             source: str,
+            step: int,
             mode: Literal["exec", "single"] = "exec"
             ) -> ExecutionResult:
         """
@@ -93,7 +90,7 @@ class SandboxWorker:
         self._answer_storage["answer"] = None
 
         # check if the code syntax is correct
-        compile_id = self._build_compile_id()
+        compile_id = self._build_compile_id(step)
         self._sources[compile_id] = source.split("\n")
         try:
             code_obj = compile(source, compile_id, mode)

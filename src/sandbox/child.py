@@ -22,7 +22,9 @@ def main() -> None:
         code: Code | None = channel.receive(CODE_ADAPTER)
         if code is None:
             sys.exit(0)
-        exec_res = worker.execute(source=code.source, mode=code.mode)
+        exec_res = worker.execute(
+            source=code.source, step=code.step, mode=code.mode
+        )
         channel.send(exec_res)
 
 

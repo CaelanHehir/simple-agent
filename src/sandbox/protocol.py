@@ -13,6 +13,8 @@ class Code(SandboxModel):
 
     type: Literal["code"] = "code"
     source: str
+    # numbered by the parent: survives child resets
+    step: int = Field(ge=1)
     mode: Literal["exec", "single"] = "exec"
 
 

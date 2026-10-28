@@ -33,6 +33,7 @@ def repl_interface(config: SandboxConfig) -> None:
     channel = Channel(sys.stdin, sys.stdout)
     worker = SandboxWorker(config, channel)
     buffer: list[str] = []
+    step = 1
 
     try:
         while True:
@@ -49,7 +50,10 @@ def repl_interface(config: SandboxConfig) -> None:
                     if code_obj is None:
                         continue
                     else:
-                        result = worker.execute("\n".join(buffer), "single")
+                        result = worker.execute(
+                            "\n".join(buffer), step, "single"
+                        )
+                        step += 1
                         print_exec_result(result)
                         buffer = []
                 except (ValueError, SyntaxError) as e:
