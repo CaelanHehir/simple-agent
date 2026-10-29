@@ -5,6 +5,7 @@ import threading
 import sys
 import signal
 import subprocess
+import time
 from types import TracebackType
 from typing import Literal, Callable
 from .errors import SandboxError
@@ -13,7 +14,10 @@ from .protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER
 )
 from .channel import Channel
-from .constants import CHILD_CLOSE_TIMEOUT_SECONDS, HARD_TIMEOUT_GRACE_SECONDS
+from .constants import (
+    CHILD_CLOSE_TIMEOUT_SECONDS, HARD_TIMEOUT_GRACE_SECONDS,
+    SIGTERM_GRACE_SECONDS
+)
 
 
 class Sandbox:
@@ -82,10 +86,17 @@ class Sandbox:
         """
 
         self._timed_out = True
-        self._child.kill()
+        # SIGTERM first: the child sends its partial stdout, then dies.
+        # Still alive after the grace (stuck in C code, or idle) → kill
+        self._child.terminate()
+        try:
+            self._child.wait(timeout=SIGTERM_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            self._child.kill()
 
     def _reset_message(
-        self, code: int, forced: bool, code_sent: bool, timed_out: bool
+        self, code: int, forced: bool, code_sent: bool, timed_out: bool,
+        has_output: bool = False
     ) -> str:
         """
         """
@@ -114,6 +125,8 @@ class Sandbox:
                 "Your code may have partly run before that: any side "
                 "effects (files written, ...) may have happened."
             )
+            if has_output:
+                status += " Any output printed before that is shown above."
         else:
             status = (
                 "Your code was not executed; you can send it again."
@@ -208,6 +221,7 @@ class Sandbox:
             function=self._on_hard_timeout
         )
 
+        deadline = time.monotonic() + timer_interval
         timer.start()
         try:
             self._channel.send(Code(source=source, step=step, mode=mode))
@@ -221,8 +235,20 @@ class Sandbox:
                     result = self._channel.receive(PARENT_INCOMING_ADAPTER)
                     if isinstance(result, ExecutionResult | None):
                         break
+                    timer.cancel()
+                    timer.join()
+                    if self._timed_out:
+                        result = None
+                        break
+                    time_left = deadline - time.monotonic()
                     tool_result = self._run_tool(result)
                     try:
+                        timer = threading.Timer(
+                            interval=time_left,
+                            function=self._on_hard_timeout
+                        )
+                        deadline = time.monotonic() + time_left
+                        timer.start()
                         self._channel.send(tool_result)
                     except BrokenPipeError:
                         result = None
@@ -254,7 +280,11 @@ class Sandbox:
             timer.cancel()
             timer.join()
 
-        if isinstance(result, ExecutionResult):
+        # a RESET from the child = its last words after our SIGTERM
+        if (
+            isinstance(result, ExecutionResult)
+            and result.outcome != Outcome.RESET
+        ):
             if self._timed_out:
                 self._close_child()
                 self._spawn_child()
@@ -270,12 +300,17 @@ class Sandbox:
                 result.llm_feedback = feedback + separator + note
             return self._deliver_pending_note(result)
 
+        partial_stdout = (
+            result.stdout if isinstance(result, ExecutionResult) else ""
+        )
         code, forced = self._close_child()
         self._spawn_child()
 
         return self._deliver_pending_note(ExecutionResult(
             outcome=Outcome.RESET,
+            stdout=partial_stdout,
             llm_feedback=self._reset_message(
-                code, forced, code_sent, self._timed_out
+                code, forced, code_sent, self._timed_out,
+                has_output=bool(partial_stdout)
             )
         ))

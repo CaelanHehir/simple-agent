@@ -38,6 +38,8 @@ class SandboxWorker:
         self._config = config
         self._halted: bool = False
         self._running: bool = False
+        # current step's stdout: read by sigterm_handler
+        self._buffer: io.StringIO = io.StringIO()
         # one call in flight at a time: the id only checks the reply
         self._tool_call_id: int = 0
 
@@ -62,6 +64,29 @@ class SandboxWorker:
 
         self._halted = True
         raise ExecutionTimeout()
+
+    def sigterm_handler(self, signum: int, frame: FrameType | None) -> Any:
+        """
+        """
+
+        # idle: the parent will kill() after the grace if it meant it
+        if not self._running:
+            return
+        # the parent's hard timeout: send the partial stdout, then die.
+        # Best effort: a send can fail here (pipe gone, or the signal landed
+        # in the middle of another write on the channel)
+        try:
+            self._io_channel.send(ExecutionResult(
+                outcome=Outcome.RESET,
+                stdout=_utf8_safe(self._buffer.getvalue())
+            ))
+        except BaseException:
+            pass
+        # die from the signal itself (exit code -SIGTERM for the parent),
+        # like Python does for an uncaught KeyboardInterrupt
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+        os._exit(1)
 
     def _echo(self, text: str) -> str:
         """
@@ -174,6 +199,7 @@ class SandboxWorker:
 
         # create the stdout buffer
         buffer = io.StringIO()
+        self._buffer = buffer
         full_traceback = ""
         llm_feedback = ""
         outcome = Outcome.SUCCESS

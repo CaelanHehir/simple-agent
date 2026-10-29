@@ -19,6 +19,7 @@ def main() -> None:
     worker = SandboxWorker(config, channel)
     signal.signal(signal.SIGALRM, worker.sigalrm_handler)
     signal.signal(signal.SIGINT, worker.sigint_handler)
+    signal.signal(signal.SIGTERM, worker.sigterm_handler)
 
     # main worker loop
     while True:
