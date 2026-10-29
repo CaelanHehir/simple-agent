@@ -20,3 +20,8 @@ subject.pdf
 tests/
 src/sandbox/test.py
 moulinette/
+*.excalidraw
+
+# Testing
+moulinette
+test.*

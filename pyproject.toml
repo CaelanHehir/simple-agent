@@ -13,6 +13,9 @@ dependencies = [
     "print-color>=0.4.8",
     "pydantic",
     "python-dotenv",
+    "dotenv",
+    "mcp",
+    "jedi",
 ]
 
 [project.scripts]
