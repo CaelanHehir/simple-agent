@@ -3,6 +3,11 @@
 Team project: bturro, shapetit, chehir. **bturro owns the sandbox** (subject §V.2).
 Full subject: `agent_smith.pdf`. Learning project, so the global no-code / hint-first rules apply.
 
+## Work log
+**Always update `LOG.md` when a task is completed**, without being asked: tick the to-do,
+update "Current state of the code", and record what was learned, what was decided, and
+any new open questions or to-do items in their sections. Keep its condensed style.
+
 ## What it is
 A code agent: the LLM writes Python, the sandbox runs it, and the output goes back to the LLM. Loop: **Thought → Code → Observation** until `final_answer()`.
 Pipeline: Orchestrator → LLM API → code extraction → **Sandbox (Python interp + MCP client)** → MCP server (separate process).

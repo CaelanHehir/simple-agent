@@ -21,6 +21,12 @@ what was learned, what was decided, where the code stands, what's next.
   and the parent union in `protocol.py`, the worker takes the channel. Child main loop
   works by hand (persistence checked). Designed the `Sandbox` parent API. Lots of
   streams/pipes/typing concepts along the way.
+- **2026-10-27 → 28**: `Sandbox` parent (spawn, `execute`, close, context manager),
+  child death → reset + respawn (EOF and broken pipe), unencodable strings (2b), step
+  numbering owned by the parent.
+- **2026-10-29**: soft timeout core (item 5: nested `try`,
+  `_halted` flag, `HALTED` message), `SETUP_FINALLY` signal-check surprise, REPL on
+  `Sandbox` (item 7), Ctrl-C handling (7b) + pending note.
 
 ---
 
@@ -38,17 +44,46 @@ what was learned, what was decided, where the code stands, what's next.
   `__builtins__`, `check_auth_import`, `safe_import`, `final_answer`.
 - **`safe_import`:** done and tested (see Imports below).
 - **`ExecutionResult`** (`models.py`, `type: "observation"`): `outcome: Outcome`
-  (`SUCCESS` / `COMPILE_ERROR` / `RUNTIME_ERROR`), `stdout`, `full_traceback`,
-  `llm_traceback` (all `str`, `""` = nothing), `final_answer: str | None`.
-- **`protocol.py`:** `Code` (`source`, `mode`), `ToolCall` (`name`, `args`, `id`),
+  (`SUCCESS` / `COMPILE_ERROR` / `RUNTIME_ERROR` / `HALTED` (unused yet) / `RESET`),
+  `stdout`, `full_traceback`, `llm_feedback` (ex-`llm_error`, ex-`llm_traceback`; all
+  `str`, `""` = nothing), `final_answer: str | None`.
+- **`protocol.py`:** `Code` (`source`, `step: int >= 1` (required), `mode`), `ToolCall`
+  (`name`, `args`, `id`),
   `ToolResult` (`outcome: ToolOutcome` = `SUCCESS` / `TOOL_ERROR` / `UNAVAILABLE`,
   `content`, `id`). `ParentIncoming` = `ToolCall | ExecutionResult`, discriminated on
   `type`. Constants: `CODE_ADAPTER`, `TOOL_RESULT_ADAPTER`, `PARENT_INCOMING_ADAPTER`.
 - **`channel.py`:** `Channel(in_stream, out_stream)`. `send(msg)` = one JSON line +
   `\n` + flush. `receive(expected: TypeAdapter[T]) -> T | None` = `readline`, `None`
-  on EOF, `validate_json` (a `ValidationError` propagates).
+  on EOF, `validate_json` (a `ValidationError` propagates). `close()` closes the out
+  stream (`BrokenPipeError` ignored: reader already gone) then the in stream. Hints are
+  `IO[str]` (what `Popen` pipes are typed as).
+- **`Sandbox`** (`sandbox.py`, parent): `__init__` sets `_step = 1` then
+  `_spawn_child()`: `Popen([sys.executable, "-X", "utf8", "-m", "sandbox.child",
+  config_json])`, stdin/stdout pipes, `encoding="utf-8"`, `env={}`, `Channel(proc.stdout,
+  proc.stdin)` (missing pipe → kill, reap, `SandboxError`). `_close_child()` → `(code,
+  forced)`: close channel (EOF → child exits 0), `wait(CHILD_CLOSE_TIMEOUT_SECONDS = 2)`,
+  else `kill()` + `wait()`. Context manager (`__exit__` → `_close_child`).
+- **`Sandbox.execute(source, mode)`:** takes and increments `_step`; resets
+  `_timed_out`; starts a `threading.Timer(max_execution_time_seconds +
+  HARD_TIMEOUT_GRACE_SECONDS, _on_hard_timeout)` **before** `send`; `try: send` /
+  `except BrokenPipeError: code_sent = False, result = None` / `else: code_sent = True,
+  receive` / `finally: timer.cancel(); timer.join()` (also runs on Ctrl-C).
+  `ExecutionResult` → returned; if `_timed_out` is set too (race), close + respawn and
+  append a note to `llm_feedback` (one blank line after an existing traceback; outcome
+  and other fields untouched). Anything else (EOF) → close + respawn → `RESET` result
+  whose `llm_feedback` comes from `_reset_message(code, forced, code_sent, timed_out)`:
+  cause (timeout, checked first / unresponsive / killed by `SIGxxx` / exit code N),
+  "not executed, send it again" vs "may have partly run, side effects may have
+  happened", namespace lost. A `ToolCall` currently falls into the reset path (TODO,
+  item 6). Tested: `x = 1` / `print(x)`, kill before send, `SystemExit(3)` during
+  exec, numbering across a reset, `while True: pass` with a 3 s limit (back after
+  4.5 s, `RESET`, next step OK), race (receive wrapped to sleep past the deadline →
+  result kept + note, next step in a fresh child).
+- **`_on_hard_timeout()`** (runs in the timer thread): sets `_timed_out` **then**
+  `kill()`s the child. No `wait`, no respawn: only the main thread reaps and replaces.
 - **`child.py`:** config JSON from `argv[1]` → `Channel(sys.stdin, sys.stdout)` built
-  before the worker → loop: `receive(CODE_ADAPTER)` → `worker.execute` → `send`. EOF →
+  before the worker → `SIGALRM` handler (`_sigalrm_handler` raises `ExecutionTimeout`,
+  a `BaseException`) → loop: `receive(CODE_ADAPTER)` → `worker.execute` → `send`. EOF →
   exit 0. Tested by hand: `x = 1` then `print(x)` works, newlines inside `stdout`
   escaped, Ctrl-D → exit code 0.
 - **Files:** `namespace.py` (`build_namespace`, ex-`utils.py`), `worker.py`
@@ -59,24 +94,63 @@ what was learned, what was decided, where the code stands, what's next.
   |---|---|
   | **Shared** (both processes import it) | `models`, `protocol`, `channel`, `errors`, `constants` |
   | **Child** (runs LLM code: the security boundary) | `child`, `worker`, `namespace` |
-  | **Parent** (CLI, REPL, `Sandbox`) | `__main__`, `args`, `loader`, `repl`, `sandbox` (to come) |
+  | **Parent** (CLI, REPL, `Sandbox`) | `__main__`, `args`, `loader`, `repl`, `sandbox` |
 
   Flat package for now; split into subpackages along these lines only if it grows.
   `test.py` is an experiment script → to move out of the package.
 - **`SandboxWorker(config, io_channel)`:** builds namespace + storage itself, stores the
-  channel (unused until the tool wrappers exist); private step counter (from 1) and
-  `_sources`; `_format_user_traceback(e)` fills `llm_traceback` on runtime errors
-  (sandbox frames only, with code lines, across steps).
-- **`SandboxWorker.execute(source, mode="exec")`:** resets the storage, compiles
-  (`SyntaxError`/`ValueError` → early return), captures stdout, catches `FinalAnswer`
-  and `Exception`, applies "answer wins", builds one result at the end. Tested on
-  print / runtime error / answer / swallowed answer + crash / bad answer type /
-  storage reset / syntax / null byte; `KeyboardInterrupt` propagates.
+  channel (unused until the tool wrappers exist); `_sources`; no counter anymore (the
+  step comes from the parent); `_format_user_traceback(e)` fills `llm_feedback` on runtime
+  errors (sandbox frames only, with code lines, across steps).
+- **`SandboxWorker.execute(source, step, mode="exec")`:** resets the storage, compiles
+  as `<sandbox-{step}>` (`SyntaxError`/`ValueError` → early return), captures stdout,
+  catches `FinalAnswer` and `Exception`, applies "answer wins", builds one result at the
+  end with `stdout`, `full_traceback`, `llm_feedback`, `final_answer` (if not `None`)
+  passed through `_utf8_safe`. Tested on print / runtime error / answer / swallowed
+  answer + crash / bad answer type / storage reset / syntax / null byte / lone
+  surrogates; `KeyboardInterrupt` propagates.
+- **Soft timer (item 5, in progress):** nested `try` in `execute()`: inner `try` arms
+  `setitimer(ITIMER_REAL, max_execution_time_seconds)` + exec, inner `finally` disarms
+  (`setitimer(..., 0)`); outer `try` holds `except FinalAnswer` / `except
+  ExecutionTimeout: pass` (stops it) / `except Exception`. A late alarm in the inner
+  `finally` is still caught by the outer `try`. **The outcome comes from a flag, not
+  from the exception:** `sigalrm_handler` is a worker method (registered as a bound
+  method in `child.py`) that sets `_halted` **then** raises; `_halted` reset at the
+  start of `execute()` with the answer storage; after the `try`, `_halted` →
+  `HALTED` + a note appended to `llm_feedback` and `full_traceback` (blank line after
+  an existing traceback): "stopped after X s, output above, variables kept but may be
+  incomplete". Runs **before** "answer wins". Masked timeouts (`finally` that raises,
+  `except BaseException` → `NameError`) now come back `HALTED` with the error + note.
+  Tested through `Sandbox` (3 s limit): `while True: pass` → `HALTED` in 3.0 s, child
+  alive; partial stdout kept; namespace kept (`x` set before the loop); idle > limit
+  after a fast step / a runtime error → child fine (timer disarmed); `except
+  Exception` inside the loop doesn't catch it; bare `except:` → hard kill (`RESET`,
+  4.5 s). See the two surprises in *Timeout and signals*.
+- **`_utf8_safe(text) -> str`** (module-level in `worker.py`): `encode("utf-8",
+  errors="backslashreplace").decode("utf-8")`.
 - **`final_answer`:** rejects non-`str` with `TypeError` before storing.
-- **REPL:** works (multiline, history, `exit`/EOF, Ctrl+C); prints the raw
-  `ExecutionResult` (temporary). Still runs the worker **in-process** with a stopgap
-  `Channel(sys.stdin, sys.stdout)` (a tool call would wait for a `ToolResult` typed on
-  the keyboard) → to be rebuilt on top of `Sandbox`.
+- **REPL:** works (multiline, history, `exit`/EOF); prints the raw `ExecutionResult`
+  (temporary). Runs on **`Sandbox`** (item 7): `with Sandbox(config) as sandbox:` around
+  the loop, `sandbox.execute(source, "single")`; `codeop` completeness check stays in
+  the parent; stopgap channel and local step counter gone. Tested: persistence,
+  multiline `def`, `HALTED` after 3 s then namespace kept, EOF → no child left.
+  Ctrl-C: see `Sandbox` Ctrl-C below.
+- **Ctrl-C (7b):** child in its own session (`start_new_session=True`): the terminal's
+  SIGINT only reaches the parent. Child: `worker.sigint_handler` (registered in
+  `child.py`) raises `ExecutionInterrupted` only while `_running` (set in the inner
+  `try`, cleared in the inner `finally`), otherwise returns (idle race);
+  `except ExecutionInterrupted: pass`. Parent: `except KeyboardInterrupt` around
+  `receive` → `send_signal(SIGINT)` → drain one `receive` (discarded) → if `_timed_out`
+  or `None`: close + respawn + `_pending_note` → bare `raise`. Hard timer still armed
+  during the drain (the `finally` runs after it). A second Ctrl-C during the drain →
+  `kill()` + same respawn path.
+- **`_pending_note`** (`Sandbox`): a reset that happened while raising is told on the
+  next result. `_deliver_pending_note(result)` on both returns of `execute()`: prepends
+  the note (blank line), clears it; dropped if that result is a `RESET` (no stacking).
+  Tested in a pty (3 s): idle Ctrl-C harmless; Ctrl-C in a loop → back at once, `x`
+  kept, no stale result; resisting loop → back after 3.5 s (hard timer), next step
+  `NameError` + note, the one after without; next step resetting too → `RESET` message
+  only.
 
 ---
 
@@ -104,6 +178,14 @@ what was learned, what was decided, where the code stands, what's next.
 - **Swallowing vs handling:** an inner layer catching an exception it doesn't own is
   swallowing (forbidden for `KeyboardInterrupt`); the REPL's top-level handler owns
   that decision. `except Exception` lets `KeyboardInterrupt`/`SystemExit` through.
+  Subject (p. 14): they must not be *silently caught* and must *reach the loop*. →
+  catch / clean up / re-raise in `Sandbox.execute()` is handling; returning a normal
+  result instead would be swallowing. The child getting SIGINT is a process-group
+  accident, not the program's control flow.
+- **Mutable default:** a default value is evaluated once, at `def` time → `x: dict =
+  {}` is shared by every call. Default to `None`, build (or copy) inside.
+- Exception text: `str(e)` = the args only (`KeyError` → `'x'`, `ValueError()` → `""`)
+  → `f"{type(e).__name__}: {e}"`, same as `format_exception_only`.
 - **Catch only where you can act.** A layer that can't do anything useful about an
   exception (e.g. `Channel` on a `ValidationError`) lets it propagate to the caller
   that has the context.
@@ -211,6 +293,31 @@ what was learned, what was decided, where the code stands, what's next.
   for exit, collects output. One-shot: a second call with input raises `ValueError`.
   Calling it again *without* input after `TimeoutExpired` collects what's left. →
   Fine for one process per execution, useless for a persistent child.
+- **Dead child vs silent child:** when a process dies, the OS closes all its fds. Its
+  stdout's write end closes → the parent's `readline()` returns `""` (EOF) at once. Its
+  stdin's read end closes → the parent's next write fails. Only a child that is
+  **alive but silent** (`while True`) makes `readline()` block forever (→ hard timeout).
+- **Broken pipe:** `write` only fills a buffer; `flush` asks the OS to write into the
+  pipe. No reader left → `EPIPE` → `BrokenPipeError` at `flush`, not at `write`.
+- `wait()` on an already reaped child just returns the stored exit code.
+- **Python's default SIGINT handler** (`signal.default_int_handler`) raises
+  `KeyboardInterrupt` at the next check point. Uncaught → traceback, and since 3.8 the
+  process re-kills itself with SIGINT → exit code `-2`. `signal.signal(SIGINT, ...)`
+  replaces it for the whole process.
+- `start_new_session=True` → the child has its own process group: the terminal's
+  Ctrl-C never reaches it; the parent decides (`send_signal(SIGINT)`; `terminate()` /
+  `kill()` are `send_signal(SIGTERM / SIGKILL)`). A child of a SIGKILLed parent isn't
+  killed with it, but exits on EOF once the pipe closes.
+- **Two processes, one terminal:** an inherited stderr mixes the child's traceback
+  with the REPL's prompt → a prompt buried mid-traceback looks like a hang.
+- Bare `raise` re-raises the exception being handled; `raise KeyboardInterrupt`
+  makes a new one, chained "during handling of…". After a nested `except` ends, a bare
+  `raise` in the outer handler re-raises the **outer** exception.
+- **Drain:** one request ⇒ exactly one reply; a reply left unread is read by the next
+  step (off by one forever) → read it and drop it before leaving.
+- **Testing a REPL in a pty:** the harness must keep reading the master, like a real
+  terminal; when it stops, the REPL's typed-ahead input isn't processed in time and
+  signals land at the wrong moment (false "desync").
 - **Ctrl-C** sends `SIGINT` to the whole **foreground process group**. `Popen`
   children join the parent's group by default (unless `start_new_session=True`) →
   parent *and* child get it.
@@ -236,6 +343,20 @@ what was learned, what was decided, where the code stands, what's next.
 - **Framing:** `model_dump_json()` / `json.dumps` with no `indent` is always one line;
   newlines *inside* strings are escaped (`"stdout":"1\n"`) → NDJSON is safe. `indent=`
   breaks it.
+- **Encoding is where strings fail.** A `str` can hold a lone surrogate (`"\ud800"`,
+  `chr(0xD800)`) without problems; only **encoding to UTF-8** raises
+  (`model_dump_json()` → `PydanticSerializationError`). Source code contains the
+  6-character *escape* (ASCII, safe); exec creates the real surrogate. So the child's
+  risk is on the way **out** (runtime strings). Pydantic's `validate_json` rejects a
+  lone `\ud800` JSON escape, and the parent can't write one anyway; Python's `json`
+  module *accepts* it → an LLM API response could carry a real surrogate into the
+  parent (2c).
+- **Error handlers:** `"replace"` → `?` (ambiguous, loses information);
+  `"backslashreplace"` → `\ud800` (exact, Python's own escape syntax);
+  `"surrogatepass"` → invalid UTF-8 bytes (moves the problem). `backslashreplace` is
+  one-way: the result is 6 plain characters; JSON escapes the backslash and decoding
+  gives back the same text, never the surrogate (only Python *source* interprets
+  escapes).
 - **Tagged unions:** one Pydantic model per message kind with a `type: Literal[...]`,
   plus a discriminated union. No fat model full of optionals.
 
@@ -274,6 +395,32 @@ what was learned, what was decided, where the code stands, what's next.
   output.
 - `signal.setitimer` returns the remaining time (pause/resume). Re-arming with `0`
   **disables** the timer.
+- **Disarm placement:** in the `try` → skipped on error/answer/timeout paths (alarm
+  still armed afterwards: fires while idle in `receive` → child dies); in a lone
+  `finally` → a late alarm raised there escapes uncaught. Nested `try` (inner
+  `try/finally` disarms, outer `try` catches) gets both.
+- **Pending signals aren't checked before `SETUP_FINALLY` (CPython 3.10).** The handler
+  only runs when the eval loop checks for pending signals, and it skips that check
+  when the next opcode is `SETUP_FINALLY` (so an async exception can't land between
+  entering a `try` and its body). `while True:` whose body *starts* with `try` jumps
+  straight back to `SETUP_FINALLY` (seen with `dis`) → the soft alarm never fires →
+  hard kill. One statement before the `try` → `HALTED` normally. Proof that the hard
+  timer is required even for innocent code.
+- **A timeout can be masked:** any exception raised *while* the `ExecutionTimeout`
+  unwinds (a `finally` that raises, `except BaseException` where the name doesn't
+  exist → `NameError`) replaces it → `except Exception` → `RUNTIME_ERROR` with an
+  unrelated traceback after 3 s. The timeout is still on `__context__`, but the LLM
+  controls that chain (`e.__context__ = None`, or swallow the timeout and crash
+  later) → **ask the alarm, not the exception**: the handler (our code) sets a flag.
+- A signal handler is a normal call inserted between two bytecodes; when it returns,
+  the code resumes. The **raise** stops the code, the **flag** says what happened:
+  both are needed. `signal.signal` takes any `(signum, frame)` callable, so a bound
+  method works (`self` already filled in).
+- The `SETUP_FINALLY` skip only bites when the `try` body has no other check point:
+  calls and backward jumps check for signals (`try: len('a')` → `HALTED`). Accepted:
+  rare, and the hard timer covers it.
+- **Reset per-step state at the start**, not before the return: an exception that
+  leaves `execute()` (Ctrl-C) skips the end and leaks the value into the next step.
 
 ---
 
@@ -382,6 +529,63 @@ In order:
   own, `None` when empty is a legitimate value (`final_answer("")`). Outcome is a
   `(str, Enum)` (`StrEnum` is 3.11+). A final answer is a *success that carries an
   answer*, not its own outcome (one fact, one field).
+- **`Outcome` = what the caller branches on;** details only the LLM needs go in the
+  message. "Child died before the send" and "died during exec" are both `RESET` (the
+  orchestrator reacts the same); the difference is one sentence in `llm_feedback`.
+- **`llm_feedback`** (renamed from `llm_error`): everything the LLM should read besides
+  its own stdout, errors **and** notes. `SUCCESS` may carry a non-empty `llm_feedback`
+  (on purpose, e.g. "your code ran, but the environment was restarted after it");
+  "SUCCESS ⇒ empty feedback" is no longer an invariant.
+- **Hard deadline = `max_execution_time_seconds` + `HARD_TIMEOUT_GRACE_SECONDS`**
+  (1.5 s, `constants.py`: implementation tuning, not user policy). Design A:
+  `max_execution_time_seconds` = the time the *code* gets; the hard timer is a safety
+  net that normally never fires. The grace only has to cover unwind + build + serialize
+  + pipe (ms); too small → false hard kills under load, too large → wasted budget.
+  Rejected: B (soft at `max - grace`, hard at `max`: code gets less than configured).
+- **Hard timeout (item 4):** a `threading.Timer` (one per `execute()`: a thread can
+  only be started once) started **before** `send` (also covers a blocked send) whose
+  callback sets a flag **then** kills the child; the blocked `readline()` gets EOF.
+  After `receive`: cancel + `join()` (callback guaranteed finished), then branch on
+  (result?, flag?). Race (result received + flag set) → return the result, respawn
+  now, add a note. The flag, not the signal number, says "we killed it" (Linux OOM
+  killer also sends `SIGKILL`). A real hard timeout has no stdout: it lives in the
+  child's `StringIO` (partial output = item 5). Rule: anything the parent received is
+  kept. Rejected: `select` on the buffered pipe (data already in Python's buffer is
+  invisible to `select` → false timeouts; would need raw `os.read` + own framing),
+  reader thread + queue, `signal.setitimer` in the parent (one per process, main
+  thread only, process-wide handler).
+- **Accepted race (Ctrl-C):** the drain gets a result but the hard timer fires before
+  `cancel()` → child killed, not respawned → next step `RESET` "not executed", then
+  fine. Window of microseconds; a proper fix would move the respawn decision after the
+  `finally`.
+- **Tool-call ids:** an `int` counter on the worker. Mismatch = protocol out of sync
+  = our bug → **uncatchable** exit (a `raise` would start inside the LLM's code, which
+  can swallow it) → the parent's reset path resyncs. Same for EOF in a wrapper
+  (`os._exit(0)`: the parent is gone).
+- **Resume with what's left, no minimum:** a tiny `remaining` → the alarm fires right
+  after the tool returns = correct (the code spent its own budget).
+- **Timer cleanup in `finally`** (one place for every path): without it, a Ctrl-C
+  during `receive` leaves a live timer that kills the child later and keeps a
+  non-daemon thread alive at exit.
+- **Hard timeout → `RESET`**, not `HALTED`: the environment is lost, that's what the
+  caller acts on; "timed out" is in the message. `HALTED` = soft timeout only (child
+  alive). `StepMetrics` has no timeout field (checked in the subject): a timeout only
+  shows up as text in `sandbox_output`.
+- Rare case accepted: a `send` blocked past the deadline → `code_sent = False` **and**
+  `timed_out = True`. The timeout only changes `cause`; `code_sent` still picks the
+  "executed or not" sentence.
+- **Child death:** detected by `receive` → `None` (EOF) or `BrokenPipeError` on `send`
+  (`try` around `send` only, `receive` in `else`). Both go through the same reset path
+  (close + respawn + `RESET` result). A step not sent still consumes its number.
+- **Unencodable strings:** every string produced at runtime (`stdout`, tracebacks,
+  `final_answer`) goes through `_utf8_safe` (`backslashreplace`) before leaving the
+  worker. Compile-error fields don't need it (they only echo `source`). Chosen over a
+  Pydantic validator on `ExecutionResult`.
+- **Step numbers are owned by the parent.** State that must survive the child lives in
+  something that survives it: `Sandbox._step`, sent in `Code.step`. Rejected: a start
+  offset in argv (two counters to keep in sync). Later, the orchestrator may pass the
+  step itself (it owns the loop; an iteration without a code block would otherwise
+  drift).
 - **"Answer wins":** if `answer_storage` is filled after exec (even if the LLM
   swallowed `FinalAnswer` and later crashed), outcome = success, `llm_traceback`
   cleared, `full_traceback` kept for the log.
@@ -461,25 +665,30 @@ In order:
 - Memory: which `RLIMIT_*`, interpreter baseline, telling `MemoryError` from a dead
   child (test on Linux/Docker; macOS doesn't fully enforce).
 - Child startup: what `-S` / `-I` change.
+- **LLM code can kill its own child:** `SystemExit` is reachable via
+  `BaseException.__subclasses__()`; `raise SystemExit(3)` gets past the worker's
+  `except Exception` → child exits with code 3 → `RESET`. Handled cleanly, but it's a
+  free namespace wipe (and `KeyboardInterrupt` the same way?). To include in item 16.
 
 **Process / timeout / MCP**
-- Parent waiting with a deadline: `readline()` has no timeout → `selectors` on
-  `proc.stdout`, or a reader thread + queue?
 - Timeout exception base class: `Exception` gets swallowed by the LLM's own
   `except Exception`; `BaseException` gets past `worker.py`'s `except Exception`. Where
   is it caught?
-- `Outcome` value(s) for soft timeout and hard kill.
-- Grace period: how long? config field or constant?
-- Resume with remaining time ≈ 0: re-arm with a minimum, or time out right away?
+- `terminate()` → grace → `kill()` (item 5): same constant as
+  `HARD_TIMEOUT_GRACE_SECONDS` or a separate one? (hard-timeout grace settled: 1.5 s)
+- Check what `exam_sandbox.sh`'s timeout test measures (confirms design A vs B).
 - A hung MCP server: separate per-tool-call limit? (then the stale-reply case is real)
-- Mismatched call ID: discard or raise? ID = counter or `uuid`?
 - How the child gets the tool list to build its wrappers.
+- Step number: keep it in `Sandbox`, or have the orchestrator pass it to `execute()`?
 - Worker: `build_namespace` runs before the channel is stored, but the wrappers live
   in the namespace and need the channel → reorder or pass the channel in.
 - `SystemExit` / `SIGINT` sent to the child only (not Ctrl-C): the parent sees the
   child vanish. Shutdown, or "execution failed, respawn"?
 - What the parent does with the child's stderr (pipe it and read it? inherit?). A
-  piped stderr that's never read can fill up and block the child.
+  piped stderr that's never read can fill up and block the child. Currently inherited:
+  a child crash prints its traceback in the parent's terminal.
+- A `ValidationError` from `receive` in the parent (child sent garbage) is not caught:
+  crash (our bug) or reset?
 
 ---
 
@@ -493,6 +702,12 @@ In order:
 - Message models (`Code`, `ToolCall`, `ToolResult`, `ExecutionResult`) and adapters.
 - `Channel`; child main loop (receive → execute → send, EOF → 0); worker takes the
   channel.
+- `Sandbox` parent: spawn, `execute`, close, context manager (item 2).
+- Unencodable strings in the child (item 2b).
+- Child death → reset + respawn, EOF and broken pipe, "code sent or not" in the message
+  (item 3); step numbering moved to the parent.
+- Hard timeout in the parent, race case included (item 4); `llm_feedback` rename;
+  `.mypy.ini` (excludes `moulinette/`).
 
 ### Pending from before
 1. [ ] Claude explains `src/sandbox/test.py` line by line (two-level `try`,
@@ -500,26 +715,62 @@ In order:
    program passed to `-c`, return codes). Then rewrite it by hand.
 
 ### Now: the `Sandbox` parent (test after each step)
-2. [ ] **Spawn + basic `execute` + cleanup.** `Popen` with `sys.executable -m
-   sandbox.child <config json>`, pipes for stdin/stdout, scrubbed `env=`.
-   `Channel(proc.stdout, proc.stdin)` (order flipped vs the child). `execute` sends a
-   `Code`, receives one message. `close()` (close stdin → child exits 0, wait, kill if
-   needed) + `__enter__` / `__exit__`.
-   *Test:* script runs `x = 1` then `print(x)` through `Sandbox`.
-2b. [ ] **Unencodable strings crash the child.** `print("\ud800")` (lone surrogate) →
-   `model_dump_json()` raises `PydanticSerializationError` inside `channel.send` →
-   child dies. Make every string crossing the pipe UTF-8-safe in the worker
-   (`stdout`, tracebacks, `final_answer`): look at `str.encode(errors=...)`,
-   `"backslashreplace"`. *Test:* `print("\ud800")` returns a result, child alive.
-3. [ ] **Child death:** `receive` → `None` → clear error, reap the child.
-4. [ ] **Hard timeout (parent):** wait with a deadline, `terminate` → grace → `kill`,
-   respawn, observation says the namespace is empty.
+2. [x] **Spawn + basic `execute` + cleanup.**
+2b. [x] **Unencodable strings crash the child** → `_utf8_safe` in the worker.
+2c. [ ] **Unencodable strings in the parent.** A real lone surrogate in the LLM's text
+   (Python's `json` accepts `\ud800` in an API response) → `send(Code(...))` raises in
+   the parent. Clean the source before sending (same helper, shared module?).
+3. [x] **Child death:** EOF or `BrokenPipeError` → reap, respawn, `RESET` result.
+4. [x] **Hard timeout (parent):** `threading.Timer` → flag + `kill()`, EOF → reset
+   with a timeout message; race → result kept + note. (`terminate` → grace → `kill`
+   moved to item 5, with the `SIGTERM` handler.)
 5. [ ] **Soft timeout (child):** `setitimer` + custom exception, partial stdout in the
    result, new `Outcome` value; pause/resume with remaining time ≈ 0; `SIGTERM`
    handler for the hard-kill path.
+   - [x] arm / disarm (nested `try`), `ExecutionTimeout` → `HALTED`, partial stdout.
+   - [x] `HALTED` feedback message; masked timeouts via the `_halted` flag.
+   - [x] REPL handler: solved by item 7 (the REPL's code now runs in the child).
+   - [ ] Pause/resume (needs item 6), `SIGTERM` handler.
 6. [ ] **Tool calls:** parent dispatch loop on `PARENT_INCOMING_ADAPTER`; child
-   wrappers through the channel (see MCP below).
-7. [ ] **REPL refactor** onto `Sandbox` (drop the stdin `Channel` stopgap).
+   wrappers through the channel (see MCP below). **Pause the hard timer** around each
+   MCP call: a `Timer` can't pause → cancel + `join()`, remaining time from
+   `time.monotonic()`, resume = new `Timer` with what's left.
+   - [x] Step 1, parent: `Sandbox(config, tools: dict[str, Callable[..., str]] | None
+     = None)` (copied: `dict(tools)`; `None` default, not `{}`); `_run_tool(call)` →
+     `UNAVAILABLE` (unknown name, empty `content`) / `TOOL_ERROR` (`except Exception`,
+     `"Type: message"`) / `SUCCESS`; `execute()` loops on `receive` until
+     `ExecutionResult | None`, answers each `ToolCall`, `BrokenPipeError` on that send →
+     `None` + `break`; the Ctrl-C drain loops too, **ignoring** `ToolCall`s, inside the
+     second-Ctrl-C `try`. Tested `_run_tool` alone (known, unknown, raises, missing /
+     wrong arg); timeout + Ctrl-C tests unchanged. Non-`str` return (strict model →
+     `ValidationError` → parent crash) → `isinstance` check → `TOOL_ERROR` "Tool 'x'
+     returned int instead of str" (a contract violation = our bug, shown, not hidden by
+     `str()`). Tested `int` and `None`.
+   - Decided: the **wrapper** writes the `UNAVAILABLE` message (it knows its name). The
+     MCP layer (items 10–11) adapts `CallToolResult` to the `Callable[..., str]`
+     contract: text blocks joined, `isError` → **raise** → `TOOL_ERROR` via
+     `_run_tool`'s `except Exception`. `_run_tool` never knows about MCP.
+   - [x] Step 2, child: `_call_tool(name, args) -> str` (generic: protocol) + `_echo`
+     (thin: signature → `args`), `echo` in `__builtins__`. `_tool_call_id` counter.
+     Alarm paused with `remaining, _ = setitimer(ITIMER_REAL, 0)` before a
+     `try: send; receive / finally: setitimer(ITIMER_REAL, remaining)` (no `except`;
+     `0` restores "disarmed", no `if` needed). EOF → `os._exit(0)` (parent gone).
+     id mismatch → stderr message (`flush=True`) + `os._exit(PROTOCOL_ERROR_EXIT_CODE
+     = 70)` → parent: EOF → `RESET` "exited unexpectedly". `TOOL_ERROR` /
+     `UNAVAILABLE` → `TOOL_ERROR_PREFIX = "[TOOL ERROR] "` + text (`constants.py`).
+     Tested: round trip, many calls, persistence, `echo()` → `TypeError` in the child
+     (shows `SandboxWorker._echo()`: fix `__name__`/`__qualname__` in item 12), shadow +
+     `del`, unicode, timeout after tools, non-`str` / raising / unknown tool, a 4 s tool
+     under a 3 s limit (soft alarm paused: `SUCCESS`), Ctrl-C during a tool (back in 1 s,
+     `x` kept). **Still wrong:** a 5 s tool → hard-killed at 4.5 s (`RESET` "your code
+     ran longer…") → step 3.
+   - [ ] Step 3: pause/resume both timers around a tool call.
+7. [x] **REPL refactor** onto `Sandbox` (drop the stdin `Channel` stopgap).
+7b. [x] **Ctrl-C handling**: child in its own session, SIGINT forwarded during exec
+   only, drain + re-raise, pending note after a forced restart.
+   - [x] Second Ctrl-C during the drain → `kill()`, `drained = None` → respawn + note,
+     then bare `raise` (the **first** `KeyboardInterrupt`). Tested: back at once, next
+     step `NameError` + note.
 8. [ ] Child logging (optional): handler on stderr or a file, **never stdout**.
 
 ### Then: MCP tools
@@ -536,8 +787,9 @@ In order:
     defined straight in the loop (late binding: all wrappers would call the last
     tool). Handle a schema without `required`. Set `__name__` / `__doc__`.
     - [ ] Warm-up: predict then run `[f() for f in [lambda: i for i in range(3)]]`.
-    - [ ] Decide: wrappers in `namespace["__builtins__"]` or `namespace`? (What if the
-      LLM writes `read_file = 3`?)
+    - [x] Decided: wrappers in `namespace["__builtins__"]`, like `final_answer`. Lookup
+      is globals → builtins: `read_file = 3` only *shadows* the tool, `del read_file`
+      brings it back (in globals it would be gone until a respawn).
 13. [ ] Sandbox manual generated from the same tool list (name, description,
     params), plus `final_answer`.
 
