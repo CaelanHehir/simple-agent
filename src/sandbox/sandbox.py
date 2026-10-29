@@ -6,10 +6,12 @@ import sys
 import signal
 import subprocess
 from types import TracebackType
-from typing import Literal
+from typing import Literal, Callable
 from .errors import SandboxError
 from .models import SandboxConfig, ExecutionResult, Outcome
-from .protocol import Code, PARENT_INCOMING_ADAPTER
+from .protocol import (
+    Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER
+)
 from .channel import Channel
 from .constants import CHILD_CLOSE_TIMEOUT_SECONDS, HARD_TIMEOUT_GRACE_SECONDS
 
@@ -18,16 +20,21 @@ class Sandbox:
     """
     """
 
-    def __init__(self, config: SandboxConfig) -> None:
+    def __init__(
+            self,
+            config: SandboxConfig,
+            tools: dict[str, Callable[..., str]] | None = None
+    ) -> None:
         """
         """
 
         self._config = config
-        # set here, not in _spawn_child: the numbering survives resets
+        self._tools = dict(tools) if tools is not None else {}
         self._step = 1
         self._child: subprocess.Popen[str]
         self._channel: Channel
         self._timed_out = False
+        self._pending_note = ""
         self._spawn_child()
 
     def _spawn_child(self) -> None:
@@ -42,7 +49,8 @@ class Sandbox:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             encoding="utf-8",
-            env={}
+            env={},
+            start_new_session=True
         )
         if self._child.stdout is not None and self._child.stdin is not None:
             self._channel = Channel(self._child.stdout, self._child.stdin)
@@ -117,6 +125,22 @@ class Sandbox:
             "anything you need."
         )
 
+    def _deliver_pending_note(
+        self, result: ExecutionResult
+    ) -> ExecutionResult:
+        """
+        """
+
+        note = self._pending_note
+        self._pending_note = ""
+        # a RESET already says the environment was restarted: no stacking
+        if not note or result.outcome == Outcome.RESET:
+            return result
+        # the note is about an earlier step: it comes first
+        separator = "\n\n" if result.llm_feedback else ""
+        result.llm_feedback = note + separator + result.llm_feedback
+        return result
+
     def __enter__(self) -> "Sandbox":
         """"""
         return self
@@ -130,6 +154,40 @@ class Sandbox:
         """"""
 
         self._close_child()
+
+    def _run_tool(self, call: ToolCall) -> ToolResult:
+        """
+        """
+
+        if call.name not in self._tools:
+            return ToolResult(
+                outcome=ToolOutcome.UNAVAILABLE,
+                id=call.id
+                )
+        try:
+            result = self._tools[call.name](**call.args)
+        except Exception as e:
+            return ToolResult(
+                outcome=ToolOutcome.TOOL_ERROR,
+                content=f"{type(e).__name__}: {e}",
+                id=call.id
+            )
+
+        if not isinstance(result, str):
+            return ToolResult(
+                outcome=ToolOutcome.TOOL_ERROR,
+                content=(
+                    f"Tool '{call.name}' returned {type(result).__name__} "
+                    "instead of str"
+                ),
+                id=call.id
+            )
+
+        return ToolResult(
+            outcome=ToolOutcome.SUCCESS,
+            content=result,
+            id=call.id
+        )
 
     def execute(
         self,
@@ -158,12 +216,44 @@ class Sandbox:
             result = None
         else:
             code_sent = True
-            result = self._channel.receive(PARENT_INCOMING_ADAPTER)
+            try:
+                while True:
+                    result = self._channel.receive(PARENT_INCOMING_ADAPTER)
+                    if isinstance(result, ExecutionResult | None):
+                        break
+                    tool_result = self._run_tool(result)
+                    try:
+                        self._channel.send(tool_result)
+                    except BrokenPipeError:
+                        result = None
+                        break
+            except KeyboardInterrupt:
+                self._child.send_signal(signal.SIGINT)
+                try:
+                    while True:
+                        drained = self._channel.receive(
+                            PARENT_INCOMING_ADAPTER
+                            )
+                        if isinstance(drained, ExecutionResult | None):
+                            break
+                except KeyboardInterrupt:
+                    # second Ctrl-C: the code ignored the first one
+                    self._child.kill()
+                    drained = None
+                if self._timed_out or drained is None:
+                    self._close_child()
+                    self._spawn_child()
+                    self._pending_note = (
+                        "The previous step was interrupted and the execution "
+                        "environment was restarted. All variables, functions "
+                        "and imports from previous steps are lost; redefine "
+                        "anything you need."
+                    )
+                raise
         finally:
             timer.cancel()
             timer.join()
 
-        # TOOLCALL ATTENTION A GERER
         if isinstance(result, ExecutionResult):
             if self._timed_out:
                 self._close_child()
@@ -178,14 +268,14 @@ class Sandbox:
                 feedback = result.llm_feedback.rstrip("\n")
                 separator = "\n\n" if feedback else ""
                 result.llm_feedback = feedback + separator + note
-            return result
+            return self._deliver_pending_note(result)
 
         code, forced = self._close_child()
         self._spawn_child()
 
-        return ExecutionResult(
+        return self._deliver_pending_note(ExecutionResult(
             outcome=Outcome.RESET,
             llm_feedback=self._reset_message(
                 code, forced, code_sent, self._timed_out
             )
-        )
+        ))

@@ -12,6 +12,16 @@ class SandboxError(Exception):
     pass
 
 
+class ExecutionTimeout(BaseException):
+    """"""
+    pass
+
+
+class ExecutionInterrupted(BaseException):
+    """"""
+    pass
+
+
 class FinalAnswer(BaseException):
     """Custom exception that will be raised by final_answer()."""
     pass

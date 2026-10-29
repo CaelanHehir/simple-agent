@@ -4,9 +4,8 @@
 import traceback
 import codeop
 import sys
-from .channel import Channel
 from .models import SandboxConfig, ExecutionResult
-from .worker import SandboxWorker
+from .sandbox import Sandbox
 
 
 def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
@@ -30,39 +29,37 @@ def repl_interface(config: SandboxConfig) -> None:
     """
     """
 
-    channel = Channel(sys.stdin, sys.stdout)
-    worker = SandboxWorker(config, channel)
     buffer: list[str] = []
-    step = 1
 
-    try:
-        while True:
-            try:
-                if not buffer:
-                    user_input = input(">>> ")
-                else:
-                    user_input = input("... ")
-                if user_input == "exit":
-                    break
-                buffer.append(user_input)
+    # the code runs in a child process, like the agent's
+    with Sandbox(config) as sandbox:
+        try:
+            while True:
                 try:
-                    code_obj = codeop.compile_command("\n".join(buffer))
-                    if code_obj is None:
-                        continue
+                    if not buffer:
+                        user_input = input(">>> ")
                     else:
-                        result = worker.execute(
-                            "\n".join(buffer), step, "single"
-                        )
-                        step += 1
-                        print_exec_result(result)
+                        user_input = input("... ")
+                    if user_input == "exit":
+                        break
+                    buffer.append(user_input)
+                    try:
+                        code_obj = codeop.compile_command("\n".join(buffer))
+                        if code_obj is None:
+                            continue
+                        else:
+                            result = sandbox.execute(
+                                "\n".join(buffer), "single"
+                            )
+                            print_exec_result(result)
+                            buffer = []
+                    except (ValueError, SyntaxError) as e:
+                        print("".join(
+                            traceback.format_exception_only(type(e), e)
+                            ), file=sys.stderr)
                         buffer = []
-                except (ValueError, SyntaxError) as e:
-                    print("".join(
-                        traceback.format_exception_only(type(e), e)
-                        ), file=sys.stderr)
+                except KeyboardInterrupt:
+                    print("\nKeyboardInterrupt", file=sys.stderr)
                     buffer = []
-            except KeyboardInterrupt:
-                print("\nKeyboardInterrupt", file=sys.stderr)
-                buffer = []
-    except EOFError:
-        pass
+        except EOFError:
+            pass

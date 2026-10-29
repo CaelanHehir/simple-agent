@@ -10,3 +10,9 @@ MAX_MEMORY_MB = 1024
 CHILD_CLOSE_TIMEOUT_SECONDS = 2
 # hard timer = max_execution_time_seconds + this: lets the soft timeout report
 HARD_TIMEOUT_GRACE_SECONDS = 1.5
+# child exit code when the protocol is out of sync (EX_SOFTWARE, sysexits.h)
+PROTOCOL_ERROR_EXIT_CODE = 70
+
+# TOOLS
+# a failed tool call returns a string starting with this, it never raises
+TOOL_ERROR_PREFIX = "[TOOL ERROR] "

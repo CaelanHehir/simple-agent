@@ -1,6 +1,7 @@
 """
 """
 
+import signal
 import sys
 from .models import SandboxConfig
 from .channel import Channel
@@ -16,6 +17,8 @@ def main() -> None:
     channel = Channel(sys.stdin, sys.stdout)
     config = SandboxConfig.model_validate_json(sys.argv[1])
     worker = SandboxWorker(config, channel)
+    signal.signal(signal.SIGALRM, worker.sigalrm_handler)
+    signal.signal(signal.SIGINT, worker.sigint_handler)
 
     # main worker loop
     while True:

@@ -43,7 +43,7 @@ class ToolResult(SandboxModel):
 
     type: Literal["tool_result"] = "tool_result"
     outcome: ToolOutcome
-    content: str
+    content: str = ""
     id: int
 
 
