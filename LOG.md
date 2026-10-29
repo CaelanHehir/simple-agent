@@ -32,12 +32,16 @@ what was learned, what was decided, where the code stands, what's next.
   `SIGTERM` handler (item 5, written by Claude on request): partial stdout on a hard
   timeout. Async basics; looked at the teammates' `mcp-server` branch (prep for
   item 9). Ctrl-C tests postponed.
+- **2026-10-30**: packaging switched to `src` as the installed package (option 1) to
+  match the teammates' `src.` imports, before merging `mcp-server` (written by Claude
+  on request).
 
 ---
 
 ## Current state of the code
-- **Packaging:** hatchling, `packages = ["src/sandbox"]`, entry point
-  `sandbox.__main__:main`. `uv run sandbox` works.
+- **Packaging:** hatchling, `src/__init__.py` back, `packages = ["src"]`, entry point
+  `src.sandbox.__main__:main`, child spawned with `-m src.sandbox.child`. `uv run
+  sandbox` works (also from another cwd); flake8 + mypy clean.
 - **CLI:** `config_path` (optional), `--mcp-stdio`, `--mcp-server`.
 - **Models:** all inherit `SandboxModel` (shared `ConfigDict`).
 - **`SandboxConfig`:** `extra="forbid"`, `strict=True`, numeric fields bounded by
@@ -349,6 +353,16 @@ what was learned, what was decided, where the code stands, what's next.
   children join the parent's group by default (unless `start_new_session=True`) →
   parent *and* child get it.
 
+### Packaging
+- Hatch `packages = ["src/x"]` installs the folder as top-level `x` (`src/` dropped);
+  `packages = ["src"]` installs `src` itself. The **installed name** is what entry
+  points, imports and `-m` targets must use, not the folder layout.
+- Imports like `from src.x import ...` without installing work only because the cwd is
+  on `sys.path`. The child runs with `env={}`, so it relies on the editable install.
+- Editable install = a `.pth` file in `site-packages` adding a dir to `sys.path`; with
+  `packages = ["src"]` that dir is the repo root (root files become importable too).
+  Changing `pyproject.toml` needs `uv sync` to rebuild it.
+
 ### Async (`asyncio`), the minimum for the MCP SDK
 - Why: programs that mostly **wait** (network, pipes) can wait on several things in
   one thread. The MCP SDK is async; the sandbox is sync (→ bridge in item 10).
@@ -506,6 +520,10 @@ what was learned, what was decided, where the code stands, what's next.
   handling, frame filtering, logging. The REPL (input, prompts, `codeop`, exit/EOF,
   Ctrl+C, printing) and the future agent worker both call it. The worker does not
   drive the REPL through stdin.
+- **`src` is the installed package** (2026-10-30): non-standard (usually `src/` is a
+  container), but the teammates import `src.errors`, `src.mcp_server...`; the school
+  project needs one shared top-level name. Rejected: `src/agent_smith/` layout (renames
+  everyone's imports). Internal sandbox imports stay relative.
 
 ### Channel and protocol
 - **What vs how:** `protocol.py` = message models + adapters (data, no I/O);
@@ -791,6 +809,12 @@ In order:
   (item 3); step numbering moved to the parent.
 - Hard timeout in the parent, race case included (item 4); `llm_feedback` rename;
   `.mypy.ini` (excludes `moulinette/`).
+- Packaging: `src` as the installed package (2026-10-30).
+
+### Next
+- [ ] Create `sandbox_mcp` from `sandbox`, merge `origin/mcp-server` (only
+  `.gitignore` and `pyproject.toml` overlap; watch for a duplicate `mcp` dependency),
+  `uv sync`, check `uv run sandbox`.
 
 ### Pending from before
 1. [ ] Claude explains `src/sandbox/test.py` line by line (two-level `try`,

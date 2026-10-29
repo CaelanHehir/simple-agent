@@ -48,7 +48,7 @@ class Sandbox:
         self._child = subprocess.Popen(
             args=[
                 sys.executable, "-X", "utf8", "-m",
-                "sandbox.child", self._config.model_dump_json()
+                "src.sandbox.child", self._config.model_dump_json()
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
