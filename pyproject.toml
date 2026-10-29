@@ -8,6 +8,7 @@ requires-python = "==3.10.*"
 dependencies = [
     "flake8",
     "gnureadline>=8.3.3",
+    "mcp>=2.3.0",
     "mypy",
     "print-color>=0.4.8",
     "pydantic",

@@ -26,7 +26,12 @@ what was learned, what was decided, where the code stands, what's next.
   numbering owned by the parent.
 - **2026-10-29**: soft timeout core (item 5: nested `try`,
   `_halted` flag, `HALTED` message), `SETUP_FINALLY` signal-check surprise, REPL on
-  `Sandbox` (item 7), Ctrl-C handling (7b) + pending note.
+  `Sandbox` (item 7), Ctrl-C handling (7b) + pending note. Tool calls (item 6) steps 1–2:
+  parent loop + `_run_tool`, child `_call_tool` + `echo`, round trip working. Step 3:
+  parent's hard timer paused around tool calls (deadline + `time.monotonic()`).
+  `SIGTERM` handler (item 5, written by Claude on request): partial stdout on a hard
+  timeout. Async basics; looked at the teammates' `mcp-server` branch (prep for
+  item 9). Ctrl-C tests postponed.
 
 ---
 
@@ -79,8 +84,30 @@ what was learned, what was decided, where the code stands, what's next.
   exec, numbering across a reset, `while True: pass` with a 3 s limit (back after
   4.5 s, `RESET`, next step OK), race (receive wrapped to sleep past the deadline →
   result kept + note, next step in a fresh child).
+- **Hard timer paused around tool calls** (item 6 step 3): `deadline = monotonic() +
+  interval` when the first `Timer` starts. On a `ToolCall`: `cancel()` + `join()`; if
+  `_timed_out` → `result = None` + `break` (reset path, tool not run); else `time_left
+  = deadline - monotonic()`, `_run_tool`, then a **new** `Timer(time_left)` bound to the
+  same name (the `finally` stops the latest one) + `deadline = monotonic() +
+  time_left`. Grace added once, at the start only. Tested (3 s limit): one 5 s tool →
+  `SUCCESS` 5.1 s; two 5 s tools → `SUCCESS` 10.0 s; 5 s tool then alarm-swallowing loop
+  → `RESET` 9.5 s; plain loop → `HALTED` 3.0 s, namespace kept; next step after reset
+  OK. Ctrl-C tests not re-run yet (need a pty).
 - **`_on_hard_timeout()`** (runs in the timer thread): sets `_timed_out` **then**
-  `kill()`s the child. No `wait`, no respawn: only the main thread reaps and replaces.
+  `terminate()` → `wait(SIGTERM_GRACE_SECONDS = 0.5)` → `kill()` on `TimeoutExpired`.
+  The `wait` reaps in the timer thread (fine: `Popen.wait` is locked, a later `wait`
+  returns the stored code); no respawn there: only the main thread replaces.
+- **`SIGTERM` handler** (`worker.sigterm_handler`, registered in `child.py`): idle
+  (`not _running`) → ignored (the parent `kill()`s after the grace). Running → sends
+  `ExecutionResult(RESET, stdout=self._buffer)` (`_buffer` = the step's `StringIO`,
+  stored by `execute()`), best effort (`except BaseException: pass`), then
+  `SIG_DFL` + `os.kill(getpid(), SIGTERM)` (exit code `-15`, like Python's own
+  `KeyboardInterrupt` re-kill), `os._exit(1)` as a fallback. Parent: a `RESET` result
+  from the child = its last words → reset path with that `stdout`;
+  `_reset_message(..., has_output)` adds "Any output printed before that is shown
+  above." Tested (3 s): print then alarm-dodging loop → `RESET` 4.5 s, `stdout`
+  kept; same after a tool call; `sum(range(10**11))` (C code) → `kill()` at 5.0 s,
+  output lost; next step OK.
 - **`child.py`:** config JSON from `argv[1]` → `Channel(sys.stdin, sys.stdout)` built
   before the worker → `SIGALRM` handler (`_sigalrm_handler` raises `ExecutionTimeout`,
   a `BaseException`) → loop: `receive(CODE_ADAPTER)` → `worker.execute` → `send`. EOF →
@@ -322,6 +349,22 @@ what was learned, what was decided, where the code stands, what's next.
   children join the parent's group by default (unless `start_new_session=True`) →
   parent *and* child get it.
 
+### Async (`asyncio`), the minimum for the MCP SDK
+- Why: programs that mostly **wait** (network, pipes) can wait on several things in
+  one thread. The MCP SDK is async; the sandbox is sync (→ bridge in item 10).
+- `async def f()`: calling `f()` does **not** run it, it returns a coroutine (paused
+  work). `await f()` runs it and gives the result; only allowed inside `async def`.
+- `asyncio.run(main())`: the one entry point from normal code into the async world.
+- `async with`: a `with` whose setup/cleanup can wait (connection, session).
+- Missing `await` → a `<coroutine object>` instead of a result + "coroutine was never
+  awaited" warning.
+
+### Git
+- `git branch` = local only; `git branch -a` = local + `remotes/origin/...`. `git
+  fetch` first, or the remote list is stale (the `mcp-server` branch had changed a lot).
+- Read without switching: `git show origin/<branch>:<path>`; list files: `git ls-tree
+  -r --name-only origin/<branch>`.
+
 ### Streams and pipes
 - **fd table:** 0 = stdin, 1 = stdout, 2 = stderr. With `stdin=PIPE, stdout=PIPE`,
   the child's fd 0/1 are pipe ends; run by hand, they're the terminal. Same code,
@@ -419,6 +462,19 @@ what was learned, what was decided, where the code stands, what's next.
 - The `SETUP_FINALLY` skip only bites when the `try` body has no other check point:
   calls and backward jumps check for signals (`try: len('a')` → `HALTED`). Accepted:
   rare, and the hard timer covers it.
+- The `SETUP_FINALLY` skip blocks **every** Python-level handler, not only `SIGALRM`:
+  `while True: try: pass / except: pass` never runs the `SIGTERM` handler either →
+  output lost, `kill()` after the grace. With `len("a")` in the `try` it works.
+- **`time.monotonic()` is a clock you read, not a stopwatch you start:** one reading
+  means nothing, the difference of two readings is elapsed time. Unlike wall time, it
+  never jumps back (NTP, DST).
+- **Pausing a `threading.Timer`:** it has no pause and doesn't expose its time left →
+  stop it (`cancel` + `join`) and start a new one. Store the **deadline** (one number;
+  pause = `deadline - now`, resume = `now + left`) rather than start + total (two
+  numbers to update on every resume). Every resume must update the deadline, or the
+  second pause counts the first tool's time.
+- `cancel()` alone isn't enough: if the timer already fired, its callback may be
+  running; `join()` waits for it → after both, the flag is final.
 - **Reset per-step state at the start**, not before the return: an exception that
   leaves `execute()` (Ctrl-C) skips the end and leaks the value into the next step.
 
@@ -562,6 +618,10 @@ In order:
   = our bug → **uncatchable** exit (a `raise` would start inside the LLM's code, which
   can swallow it) → the parent's reset path resyncs. Same for EOF in a wrapper
   (`os._exit(0)`: the parent is gone).
+- **Hard timer pause:** deadline-based (rejected: start time + total). Grace added
+  only to the first interval; adding it on each resume would give 1.5 s free per tool
+  call. Timer already fired when pausing → skip the tool, go straight to the reset
+  path.
 - **Resume with what's left, no minimum:** a tiny `remaining` → the alarm fires right
   after the tool returns = correct (the code spent its own budget).
 - **Timer cleanup in `finally`** (one place for every path): without it, a Ctrl-C
@@ -617,9 +677,12 @@ In order:
 - **Soft-timeout observation:** "timed out after X s" + partial stdout + a generic
   warning that variables assigned before the timeout are kept and may be incomplete.
   Rejected: listing changed names (misses in-place mutations), saying nothing.
-- **Hard-kill sequence:** `terminate()` → short grace → `kill()`. The child's setup
-  installs a `SIGTERM` handler that sends the partial stdout and exits with
-  `os._exit` (uncatchable; `sys.exit` raises `SystemExit`, which shape B swallows).
+- **Hard-kill sequence:** `terminate()` → short grace (`SIGTERM_GRACE_SECONDS`, its
+  own constant: it only covers serialize + pipe) → `kill()`. The child's setup
+  installs a `SIGTERM` handler that sends the partial stdout and dies from the
+  signal itself (uncatchable; `sys.exit` raises `SystemExit`, which shape B
+  swallows). The child marks those last words with `RESET` (it never sends `RESET`
+  otherwise). Idle child → handler ignores the signal (same rule as SIGINT).
   Helps when the soft alarm failed because the code swallows exceptions; useless for
   long C-level ops (handlers only run between bytecodes) → `kill()` covers it. The
   child's own modules may use `os` (the allowlist only applies to the sandbox
@@ -630,6 +693,21 @@ In order:
   observation (in agnostic terms). No replay, no snapshot.
 
 ### MCP
+- **Teammates' `mcp-server` branch** (fetched 2026-10-29): `mcp_tools_mbpp.py` at the
+  root, started as `python mcp_tools_mbpp.py stdio | streamable-http`; one tool,
+  `run_tests(code, test_list) -> str` (a JSON string `{"success", "output"}`). Imports
+  their `src.` package → must run from **their** checkout (`git worktree add
+  ../mcp-server origin/mcp-server`). `src/mcp_server/example_client.py` = a working
+  stdio/HTTP example (read it, write my own).
+- **SDK = `mcp` 2.x** (2.3.0, unpinned on their branch), not 1.x: `MCPServer` (not
+  `FastMCP`), `Tool.input_schema`, `CallToolResult.is_error` / `.content` /
+  `.structured_content`, `streamable_http_client`. Unchanged: `StdioServerParameters`,
+  `stdio_client`, `ClientSession`, `initialize()` / `list_tools()` / `call_tool()`.
+- **Their `McpClient`** (`src/mcp_server/McpClient.py`) can't be the sandbox's client
+  as is: hardcoded `"mbpp"` / `"swebench"` (sandbox must take any `--mcp-stdio` command
+  / `--mcp-server` URL), a new connection (= a new server process over stdio) **per
+  call**, tool errors → raises `McpError` and returns `structured_content` (vs my
+  "always a `str`" contract). → talk to the team about who owns the MCP client.
 - The MCP connection lives in the **parent** (survives child deaths; separate security
   domain; the child has no network). In the child, each tool is a **proxy wrapper**
   that sends a `tool_call` and blocks until the `tool_result`, then returns to the LLM
@@ -674,14 +752,19 @@ In order:
 - Timeout exception base class: `Exception` gets swallowed by the LLM's own
   `except Exception`; `BaseException` gets past `worker.py`'s `except Exception`. Where
   is it caught?
-- `terminate()` → grace → `kill()` (item 5): same constant as
-  `HARD_TIMEOUT_GRACE_SECONDS` or a separate one? (hard-timeout grace settled: 1.5 s)
+- `SIGTERM` landing while the child is mid-`send` of a `ToolCall`: the handler's
+  send may fail (reentrant write) or follow it on the next line; the parent reads the
+  `ToolCall`, sees `_timed_out`, drops the rest → output lost, no corruption seen.
+  Not tested (timing too narrow).
 - Check what `exam_sandbox.sh`'s timeout test measures (confirms design A vs B).
 - A hung MCP server: separate per-tool-call limit? (then the stale-reply case is real)
 - How the child gets the tool list to build its wrappers.
 - Step number: keep it in `Sandbox`, or have the orchestrator pass it to `execute()`?
-- Worker: `build_namespace` runs before the channel is stored, but the wrappers live
-  in the namespace and need the channel → reorder or pass the channel in.
+- Worker / wrappers: for now `echo` is injected in `__init__` after `build_namespace`
+  (a bound worker method). Move into `build_namespace` with the item 12 factory?
+- A bound-method wrapper exposes `__self__` (= the worker: `_io_channel`, `_namespace`,
+  …); a closure exposes `__closure__`. Same class of escape as `__subclasses__` → add
+  both to item 16's attack snippets.
 - `SystemExit` / `SIGINT` sent to the child only (not Ctrl-C): the parent sees the
   child vanish. Shutdown, or "execution failed, respawn"?
 - What the parent does with the child's stderr (pipe it and read it? inherit?). A
@@ -730,7 +813,11 @@ In order:
    - [x] arm / disarm (nested `try`), `ExecutionTimeout` → `HALTED`, partial stdout.
    - [x] `HALTED` feedback message; masked timeouts via the `_halted` flag.
    - [x] REPL handler: solved by item 7 (the REPL's code now runs in the child).
-   - [ ] Pause/resume (needs item 6), `SIGTERM` handler.
+   - [x] Pause/resume around tool calls (child alarm: item 6 step 2; parent timer:
+     step 3).
+   - [x] `SIGTERM` handler (written by Claude): why = a hard timeout used to be
+     `kill()` = instant death → partial stdout lost. Now `terminate()` → child sends
+     it → grace → `kill()`. See *Current state*. To read through and understand.
 6. [ ] **Tool calls:** parent dispatch loop on `PARENT_INCOMING_ADAPTER`; child
    wrappers through the channel (see MCP below). **Pause the hard timer** around each
    MCP call: a `Timer` can't pause → cancel + `join()`, remaining time from
@@ -764,7 +851,12 @@ In order:
      under a 3 s limit (soft alarm paused: `SUCCESS`), Ctrl-C during a tool (back in 1 s,
      `x` kept). **Still wrong:** a 5 s tool → hard-killed at 4.5 s (`RESET` "your code
      ran longer…") → step 3.
-   - [ ] Step 3: pause/resume both timers around a tool call.
+   - [x] Step 3: parent's hard timer paused around `_run_tool` (see *Current state*).
+     5 s tool under a 3 s limit → `SUCCESS`.
+   - [ ] Re-run the Ctrl-C tests in a pty (idle, loop, resisting loop, during a tool).
+   - [ ] **Ctrl-C during `_run_tool`:** the timer is paused (cancelled) when the
+     `except KeyboardInterrupt` runs → nothing protects the drain's `receive` if the
+     child ignores the SIGINT (only a second Ctrl-C). Restart a timer for the drain?
 7. [x] **REPL refactor** onto `Sandbox` (drop the stdin `Channel` stopgap).
 7b. [x] **Ctrl-C handling**: child in its own session, SIGINT forwarded during exec
    only, drain + re-raise, pending note after a forced restart.
@@ -775,8 +867,11 @@ In order:
 
 ### Then: MCP tools
 9. [ ] Experiment: connect to `mcp_tools_mbpp.py` from a scratch file, print
-   `list_tools()` and a raw `CallToolResult` (`content` = list of blocks, `isError`).
-   Then do the same over streamable HTTP.
+   `list_tools()` and a raw `CallToolResult` (`content` = list of blocks, `is_error`,
+   `structured_content`). Call `run_tests` with passing tests and with crashing code.
+   Then do the same over streamable HTTP. Needs: `uv add mcp`, a worktree of
+   `origin/mcp-server` (see *MCP* decisions), async basics (see *Async*).
+   - [ ] Talk to the team: who owns the MCP client (theirs: `McpClient`)?
 10. [ ] MCP client in the parent: stdio + HTTP from the CLI flags, `list_tools` once
     at startup, `call_tool` on each `ToolCall`. Sync child ⇄ async SDK bridge.
 11. [ ] Hand-write one wrapper (`read_file` or `run_tests`) on top of the channel:
