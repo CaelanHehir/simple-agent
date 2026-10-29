@@ -1,3 +1,4 @@
+import sys
 import asyncio
 from functools import wraps
 from httpx2 import TransportError
@@ -54,7 +55,7 @@ class McpClient:
     @asynccontextmanager
     async def _get_client_session(self) -> AsyncGenerator[ClientSession, None]:
         if self.transport_type == "stdio":
-            params = StdioServerParameters(command="python",
+            params = StdioServerParameters(command=sys.executable,
                                            args=["-m",
                                                  self.server_path,
                                                  self.transport_type])
