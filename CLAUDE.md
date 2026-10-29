@@ -4,9 +4,13 @@ Team project: bturro, shapetit, chehir. **bturro owns the sandbox** (subject §V
 Full subject: `agent_smith.pdf`. Learning project, so the global no-code / hint-first rules apply.
 
 ## Work log
-**Always update `LOG.md` when a task is completed**, without being asked: tick the to-do,
-update "Current state of the code", and record what was learned, what was decided, and
-any new open questions or to-do items in their sections. Keep its condensed style.
+Sandbox docs live in `docs/sandbox/`. **Update them whenever a task is completed**, without
+being asked, each fact in exactly one file (keep their condensed style):
+- `LOG.md`: session entry, code map (only if files/roles changed), "Next";
+- `TODO.md`: tick or add items, open questions (one line per done item, no changelogs);
+- `DECISIONS.md`: what was decided, why, what was rejected;
+- `CONCEPTS.md`: what was learned.
+Implementation details and test lists belong in the code and commit messages, not here.
 
 ## What it is
 A code agent: the LLM writes Python, the sandbox runs it, and the output goes back to the LLM. Loop: **Thought → Code → Observation** until `final_answer()`.

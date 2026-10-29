@@ -1,0 +1,254 @@
+# Sandbox design decisions (bturro)
+
+What was decided, why, and what was rejected. Grouped by topic; numbers like "item 6"
+refer to `TODO.md`.
+
+## Threat model and architecture
+- **In-process restriction is not a wall** (proved, see `CONCEPTS.md`): builtins and the
+  import allowlist are defense in depth; they stop honest code and shrink what an
+  escape can reach. **Assume the escape succeeds and design so it lands on nothing:**
+  1. LLM code runs in a **child process** with a fresh interpreter (small class graph);
+  2. the child's **environment is scrubbed** (`env={}`, an active step: children
+     inherit it by default) → no API keys to find;
+  3. no network at the OS level → nothing can be exfiltrated;
+  4. filesystem allowlist (`/testbed`, `/tmp/agent`), enforced as low as possible;
+  5. timeout + memory cap.
+- **Isolation level = process.** Rejected: a thread (shared memory, can't be killed
+  cleanly). A container would be stronger, but only SWE-bench gets one (Docker); MBPP and
+  `exam_sandbox.sh` run the sandbox directly.
+- **`subprocess`, not `multiprocessing`:** explicit `env=`, always-fresh memory, and only
+  flat JSON crosses the pipe (pickling buys nothing). Rejected: a fresh child per step +
+  pickled state (functions defined by `exec` can't be pickled).
+- **One persistent child per task**, alive across all its iterations (the LLM defines a
+  function in step 1 and calls it in step 3) → long-lived pipes with framing, no
+  `communicate()`. New task → new child (no leaks, reproducible runs). The namespace,
+  `answer_storage` and sources live in the worker; everything resets only with a new
+  child (new task or respawn after a kill).
+- **Layers:** Orchestrator ⇄ `Sandbox` (parent) ⇄ child. The parent holds the keys and
+  never execs LLM code. The orchestrator and the REPL only see
+  `execute(code) → ExecutionResult`.
+- **The REPL spawns a child too**, like the agent: same limits, `"single"` passed through
+  `Code.mode`. Both use the same `Sandbox`.
+- **`Sandbox` API:** `Sandbox(config)` spawns the child in `__init__`;
+  `execute(source, mode="exec") -> ExecutionResult` **always** returns a result (even
+  after a kill: message + partial output); `close()` + context manager. The child and the
+  MCP connection are its resources.
+- **Core vs callers:** `SandboxWorker.execute()` holds compile, exec, exception handling,
+  frame filtering. The REPL (input, prompts, `codeop`, exit/EOF, Ctrl-C, printing) and
+  the agent both call through `Sandbox`; nothing drives the REPL through stdin.
+- **File layout by process** (shared / child / parent, see `LOG.md`): flat package, split
+  into subpackages along these lines only if it grows.
+
+## Packaging
+- **`src` is the installed package** (2026-10-30): non-standard (`src/` is usually a
+  container), but the teammates import `src.errors`, `src.mcp_server...` and the project
+  needs one shared top-level name. Rejected: `src/agent_smith/` layout (renames
+  everyone's imports). Internal sandbox imports stay relative.
+
+## Channel and protocol
+- **What vs how:** `protocol.py` = message models + adapters (data, no I/O);
+  `channel.py` = transport (streams, framing, flush). The channel knows nothing about
+  message kinds; dispatch (`isinstance(msg, ToolCall)`) belongs to the caller. Test:
+  "would the parent-side instance need exactly the same code?" → channel.
+- **Framing = NDJSON:** one compact JSON object per line (newlines inside strings are
+  escaped).
+- Parent → child: `code`, `tool_result`. Child → parent: `tool_call`, `observation`. One
+  Pydantic model per kind with `type: Literal[...]` + discriminated union; no fat model
+  full of optionals.
+- **User prints never reach the protocol:** the child redirects the LLM's stdout into a
+  `StringIO` and ships it inside the result.
+- **`receive` accepts only what's expected at that point**, via a `TypeAdapter`
+  argument. Child: `CODE_ADAPTER` in the main loop, `TOOL_RESULT_ADAPTER` in the tool
+  wrappers → no child union. Parent during exec: `PARENT_INCOMING_ADAPTER`
+  (`ToolCall | ExecutionResult`). Rejected: `receive(expected: type[T])` (can't express
+  the union), accepting both, two methods.
+- **Bad message = bug in our own code** → no catch in the child or the channel; a
+  `ValidationError` crashes loudly.
+- **EOF on the child's stdin = normal shutdown → exit code 0.** `close()`: close the
+  channel, wait `CHILD_CLOSE_TIMEOUT_SECONDS`, then `kill()`.
+- Config reaches the child as a **JSON string in argv**: one source of truth, nothing on
+  disk.
+- The child builds its `Channel` **once, before any exec**, from `sys.stdin` and the real
+  `sys.stdout`; the worker gets it **via its constructor** (testable with `StringIO`).
+- `SystemExit` doesn't need to be a sandbox builtin: the rule is about not **swallowing**
+  it, not about letting the LLM raise it.
+
+## Config
+- `ConfigDict(extra="forbid", strict=True)`; numeric fields bounded by named constants.
+- **Bounds** (`constants.py`, inclusive; MIN / DEFAULT / MAX): time 3 / 30 / 120 s (max ≤
+  MBPP task budget; tool calls don't count), memory 64 / 512 / 1024 MB. They catch typos
+  and unit mix-ups; max ≥ default or the default config is invalid. Memory min is
+  **provisional**: RSS-based (13.6 MB bare, 20.7 MB with pydantic + default allowlist,
+  macOS); re-measure under `RLIMIT_AS` in Docker, where virtual size ≫ RSS.
+- **Fail closed:** no file → defaults; file given but invalid → clean message, no
+  traceback, non-zero exit (never fall back to defaults).
+- `sandbox_template.json` mirrors the defaults; test configs use visibly different values
+  (invalid ones live in `tests/`).
+- `authorized_builtins` lives in `SandboxConfig` (validated against `builtins`).
+
+## Imports (`safe_import`)
+In order:
+1. `level != 0` → reject.
+2. `name` must pass the allowlist.
+3. `"*"` in `fromlist` → reject ("import the names you need explicitly"). Expanding
+   `__all__` ourselves was judged too risky for security code.
+4. For each `fromlist` item, **before** the real import (parent obtained with
+   `import_module(name)`, already allowed):
+   - parent is a package and `find_spec(name.item)` finds it → submodule → allowlist on
+     `name.item`;
+   - otherwise, `getattr(parent, item)` is a `ModuleType` → allowlist on its `__name__`
+     (blocks `from typing import sys`);
+   - otherwise → plain attribute, allowed.
+5. Real `__import__`, return its result.
+
+- **Allowlist matching:** exact match, or a *strict* parent with `.*`. `mod.*` does not
+  allow `mod`; `a.*` allows `a.b.c`.
+- **Everything an import statement binds into the LLM's namespace goes through the
+  allowlist.** Plain attribute access (`typing.sys` after `import typing`) is not
+  `safe_import`'s job.
+- Reject = `raise ImportError` with a clear message; never prints or logs. Missing
+  modules: the real import raises `ModuleNotFoundError`.
+
+## Execution and results
+- **The LLM is responsible for output:** `"exec"` mode, nothing auto-echoed; it must
+  `print()` what it wants to see (subject p. 6). Rejected for now: auto-echo of the last
+  expression (`ast.Expr`), kept as an upgrade if models don't print reliably.
+- **`final_answer`** = a builtin (not an MCP tool) that writes `answer_storage` **then**
+  raises `FinalAnswer` (the storage is the fallback when the LLM swallows the
+  exception). Rejects non-`str` with `TypeError`. `except FinalAnswer: pass` = catching
+  to *stop*, not to report.
+- **"Answer wins":** if `answer_storage` is filled after exec (even if `FinalAnswer` was
+  swallowed and the code crashed later), outcome = success; `full_traceback` kept for
+  the log. Applied after the `HALTED` check.
+- `answer_storage` is reset at the **start** of every `execute()` (per-step state is
+  reset at the start, never before the return: an exception skips the end).
+- **Errors separate from stdout** (truncating stdout never cuts the error; "did it fail?"
+  needs no parsing). Full traceback → `full_traceback` (and later the log, subject
+  p. 28); filtered one → `llm_feedback`.
+- **`ExecutionResult`:** one type per field; `""` = nothing (no meaning of its own),
+  `None` only where empty is a legitimate value (`final_answer("")`). `Outcome` is a
+  `(str, Enum)` (`StrEnum` is 3.11+). A final answer is a *success that carries an
+  answer*, not its own outcome.
+- **`Outcome` = what the caller branches on;** details only the LLM needs go in the
+  message. `SUCCESS` / `COMPILE_ERROR` / `RUNTIME_ERROR` / `HALTED` (soft timeout, child
+  alive) / `RESET` (child lost, namespace gone).
+- **`llm_feedback`** (ex-`llm_error`, ex-`llm_traceback`): everything the LLM should read
+  besides its own stdout, errors **and** notes. `SUCCESS` may carry feedback (e.g. "your
+  code ran, but the environment was restarted after it").
+- **LLM tracebacks:** per-step pseudo-filenames `<sandbox-N>` (N = step, from 1; angle
+  brackets so `linecache` never reads a real file); sources kept in the worker's
+  `_sources`. Only frames from `_sources` are kept (host/library frames = noise + host
+  path leak; the exception line still carries library messages). Format mirrors
+  Python's (`  Step N, line M, in f` + code line). Invalid `lineno` → no code line.
+- **Unencodable strings:** every runtime string leaving the worker (`stdout`,
+  tracebacks, `final_answer`) goes through `_utf8_safe` (`backslashreplace`). Compile
+  errors don't need it (they only echo `source`). Chosen over a Pydantic validator.
+- `compile()` raises `ValueError` on null bytes on 3.10 → caught with `SyntaxError`, in
+  `execute()` and around `codeop` in the REPL.
+- stdout: fresh `StringIO` per call, `redirect_stdout` tight around `exec` (inside the
+  `try`, so handlers write to the real stdout).
+- No `return` in `finally` (it cancels a propagating `KeyboardInterrupt`); the result is
+  built after the `try/except`.
+- `KeyboardInterrupt` / `SystemExit` are never swallowed: `except Exception` only;
+  cleanup = catch, clean up, bare `raise`.
+- REPL prompts are plain (`>>> ` / `... `): libedit mangles colored prompts.
+
+## Child death and resets
+- **Detection:** `receive` → `None` (EOF) or `BrokenPipeError` on `send` (`try` around
+  `send` only, `receive` in `else`). Same path: close + respawn + `RESET` result.
+- **The `RESET` message** says the cause (timeout, checked first / unresponsive / killed
+  by `SIGxxx` / exit code N), whether the code ran ("not executed, send it again" vs
+  "may have partly run, side effects may have happened"), and that the namespace is lost.
+  Child died before or during exec are both `RESET`; the difference is one sentence.
+- **Anything the parent received is kept** (partial stdout from the child's last words).
+- **Step numbers are owned by the parent** (`Sandbox._step`, sent in `Code.step`): state
+  that must survive the child lives outside it. A step not sent still consumes its
+  number. Rejected: a start offset in argv. Later, the orchestrator may pass the step.
+- No replay, no snapshot after a kill: respawn with an **empty namespace** and say so.
+
+## Timeout
+- **Two timers:** soft in the child, hard in the parent. MCP waiting time counts for
+  **neither** (both pause during a tool call).
+- **Design A:** `max_execution_time_seconds` = the time the *code* gets; hard deadline =
+  that + `HARD_TIMEOUT_GRACE_SECONDS` (1.5 s, implementation tuning, not policy). The
+  grace covers unwind + serialize + pipe; too small → false kills under load, too large →
+  wasted budget. Rejected: B (soft at `max - grace`: code gets less than configured).
+- **Soft:** `setitimer` in the child; the handler (a worker method) sets `_halted` **then**
+  raises `ExecutionTimeout` (a `BaseException`). Nested `try`: the inner `finally`
+  disarms, the outer `try` catches. **The outcome comes from the flag, not the
+  exception** (the LLM can mask or rewrite the exception chain) → `HALTED` + partial
+  stdout + "variables kept but may be incomplete". Rejected: listing changed names
+  (misses in-place mutations).
+- **Hard:** a `threading.Timer` per `execute()` (a thread starts only once), started
+  **before** `send`. Callback: set `_timed_out` **then** `terminate()` → wait
+  `SIGTERM_GRACE_SECONDS` → `kill()`. The flag, not the signal number, says "we killed
+  it" (the OOM killer also sends `SIGKILL`). Only the main thread respawns. After
+  `receive`: `cancel()` + `join()` in a `finally` (one place for every path, Ctrl-C
+  included), then branch on (result?, flag?). Rejected: `select` on the buffered pipe
+  (false timeouts), reader thread + queue, `setitimer` in the parent (one per process,
+  main thread only).
+- **Race** (result received + flag set) → return the result, respawn now, append a note.
+- **Hard timeout → `RESET`**, not `HALTED` (the environment is lost; "timed out" is in
+  the message). `StepMetrics` has no timeout field: a timeout only shows in the text.
+- **`SIGTERM` handler (child):** idle → ignored (the parent `kill()`s after the grace).
+  Running → sends `ExecutionResult(RESET, stdout=<partial>)` (the only time the child
+  sends `RESET`), best effort, then dies from the signal itself (`SIG_DFL` + re-raise,
+  exit `-15`; `sys.exit` would raise `SystemExit`, which a swallowing loop catches).
+  Useless for long C-level ops → `kill()` covers them. Never allow `signal` in a config.
+- **Pausing for tool calls:** child: `remaining, _ = setitimer(ITIMER_REAL, 0)` before
+  the call, re-armed with `remaining` in `finally`. Parent: deadline-based (rejected:
+  start time + total): `cancel()` + `join()`, `time_left = deadline - monotonic()`, run
+  the tool, new `Timer(time_left)`, update the deadline. Grace added once, at the start
+  (else 1.5 s free per tool call). Timer already fired when pausing → skip the tool, reset
+  path. Resume with what's left, no minimum.
+- **Accepted race (Ctrl-C):** the drain gets a result but the hard timer fires before
+  `cancel()` → next step `RESET` "not executed", then fine. Window of microseconds.
+- Rare case accepted: a `send` blocked past the deadline → `code_sent = False` **and**
+  timed out; the timeout only changes the cause.
+
+## Ctrl-C
+- **The child runs in its own session** (`start_new_session=True`): the terminal's
+  SIGINT reaches only the parent, which decides.
+- Parent: `except KeyboardInterrupt` around `receive` → `send_signal(SIGINT)` → drain one
+  reply (discarded: one request ⇒ one reply) → if timed out or no reply: close + respawn
+  + `_pending_note` → bare `raise` (handling, not swallowing: it still reaches the loop).
+  A second Ctrl-C during the drain → `kill()`, same respawn path. Tool calls received
+  during the drain are ignored.
+- Child: the SIGINT handler raises `ExecutionInterrupted` only while `_running`
+  (otherwise returns: idle race).
+- **`_pending_note`:** a reset that happened while raising is told on the next result
+  (prepended); dropped if that result is a `RESET` itself (no stacking).
+
+## Tool calls and MCP
+- **The MCP connection lives in the parent** (survives child deaths; separate security
+  domain; the child has no network). In the child, each tool is a **proxy wrapper** that
+  sends a `ToolCall` and blocks until the `ToolResult`.
+- **Wrappers live in `namespace["__builtins__"]`**, like `final_answer`: `read_file = 3`
+  only *shadows* the tool, `del read_file` brings it back.
+- Tools are discovered at runtime; wrappers and the sandbox manual come from the same
+  schema. MCP tools run outside the sandbox.
+- **Contract:** `Sandbox(config, tools: dict[str, Callable[..., str]] | None = None)`.
+  `_run_tool` → `UNAVAILABLE` (unknown name) / `TOOL_ERROR` (`except Exception`,
+  `"Type: message"`) / `SUCCESS`. A non-`str` return → `TOOL_ERROR` "returned int instead
+  of str" (a contract violation = our bug, shown, not hidden by `str()`). `_run_tool`
+  never knows about MCP.
+- The MCP layer adapts `CallToolResult` to that contract: text blocks joined, `is_error`
+  → **raise** → `TOOL_ERROR` via `_run_tool`.
+- **In the child:** errors come back as a **string** with `TOOL_ERROR_PREFIX =
+  "[TOOL ERROR] "`, not an exception. The wrapper writes the `UNAVAILABLE` message (it
+  knows its name).
+- **Tool-call ids:** an `int` counter on the worker. Mismatch = protocol out of sync = our
+  bug → **uncatchable** exit (`os._exit(PROTOCOL_ERROR_EXIT_CODE = 70)`; a `raise` would
+  start inside the LLM's code, which can swallow it) → the parent's reset path resyncs.
+  EOF in a wrapper → `os._exit(0)` (parent gone). With one call in flight the id is a
+  sanity check; it matters if a stale reply ever arrives.
+- **Teammates' `McpClient` is not the sandbox client as is:** fixed `"mbpp"` /
+  `"swebench"` + hardcoded HTTP URL (the subject needs any `--mcp-stdio` command /
+  `--mcp-server` URL), a new session (= a new server process over stdio) **per call**,
+  returns `structured_content`, raises on errors. Good reference for the SDK calls.
+- **Client lifetime = option A** (item 10): one long-running async function, in its own
+  thread with its own event loop, holds the `async with` (connection + session) and
+  serves requests until a sentinel tells it to stop. The connection is opened once per
+  `Sandbox`. Rejected: `AsyncExitStack` opened and closed from separately submitted
+  coroutines (the SDK's anyio task groups must be exited by the task that entered them);
+  `asyncio.run` per call (the session dies with its loop).
