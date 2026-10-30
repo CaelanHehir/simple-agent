@@ -1,3 +1,4 @@
+import os
 from mcp.server import MCPServer
 from src.constants import TOOL_TIMEOUT
 from src.errors import McpError, McpToolError
@@ -5,8 +6,8 @@ from src.mcp_server.tools.helpers import execute, truncate_output
 
 
 @truncate_output
-def run_command(command: str, workdir: str) -> str:
-    """ Runs a specified command.
+def run_command(command: str, workdir: str | None = None) -> str:
+    """ Runs a specified command from within the specified directory.
 
     Args:
         command: The command to execute
@@ -18,6 +19,8 @@ def run_command(command: str, workdir: str) -> str:
     Raises:
         McpToolError, if the command timed out or caused an error.
     """
+    if workdir is None:
+        workdir = os.environ.get("TESTBED_PATH", ".")
     try:
         result = execute(command, workdir, TOOL_TIMEOUT)
     except McpError as e:
@@ -36,7 +39,7 @@ def run_tests() -> str:
 
 
 def get_patch() -> str:
-    """ Runs git -c core.fileMode=false diff
+    """ Runs 'git -c core.fileMode=false diff' to get a git diff.
 
     Args:
         None
