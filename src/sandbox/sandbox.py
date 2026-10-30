@@ -225,6 +225,8 @@ class Sandbox:
 
         deadline = time.monotonic() + timer_interval
         timer.start()
+        # True while the timer is stopped for a tool call
+        timer_paused = False
         try:
             self._channel.send(Code(source=source, step=step, mode=mode))
         except BrokenPipeError:
@@ -237,12 +239,14 @@ class Sandbox:
                     result = self._channel.receive(PARENT_INCOMING_ADAPTER)
                     if isinstance(result, ExecutionResult | None):
                         break
+                    # measured before pausing: a Ctrl-C from here on finds it
+                    time_left = deadline - time.monotonic()
+                    timer_paused = True
                     timer.cancel()
                     timer.join()
                     if self._timed_out:
                         result = None
                         break
-                    time_left = deadline - time.monotonic()
                     tool_result = self._run_tool(result)
                     try:
                         timer = threading.Timer(
@@ -251,11 +255,21 @@ class Sandbox:
                         )
                         deadline = time.monotonic() + time_left
                         timer.start()
+                        timer_paused = False
                         self._channel.send(tool_result)
                     except BrokenPipeError:
                         result = None
                         break
             except KeyboardInterrupt:
+                if timer_paused:
+                    timer.cancel()
+                    timer.join()
+                    if not self._timed_out:
+                        timer = threading.Timer(
+                            interval=time_left,
+                            function=self._on_hard_timeout
+                        )
+                        timer.start()
                 self._child.send_signal(signal.SIGINT)
                 try:
                     while True:

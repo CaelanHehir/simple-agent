@@ -38,9 +38,6 @@ class SandboxWorker:
         n_s, a_s = build_namespace(config)
         self._namespace: dict[str, Any] = n_s
         self._answer_storage: dict[str, Any] = a_s
-        # hand-written for now: generated from the MCP schemas later. In the
-        # builtins, like final_answer: a global `echo = 3` only shadows it
-        self._namespace["__builtins__"]["echo"] = self._echo
 
     def sigint_handler(self, signum: int, frame: FrameType | None) -> Any:
         """
@@ -79,12 +76,6 @@ class SandboxWorker:
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGTERM)
         os._exit(1)
-
-    def _echo(self, text: str) -> str:
-        """
-        """
-
-        return self._call_tool("echo", {"text": text})
 
     def _build_compile_id(self, step: int) -> str:
         """

@@ -4,10 +4,82 @@
 import builtins
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, Callable, Optional
 from types import ModuleType
 from .models import SandboxConfig
 from .errors import FinalAnswer
+
+
+def make_tool_fn(
+        call_fn: Callable[[str, dict[str, Any]], str],
+        tool_name: str,
+        schema: dict[str, Any],
+        description: Optional[str] = None
+) -> Callable[..., str]:
+    """
+    """
+
+    params = list(schema.get("properties", {}).keys())
+    required = schema.get("required", [])
+
+    def wrapper(*args: Any, **kwargs: Any) -> str:
+        """
+        """
+
+        if len(args) > len(params):
+            raise TypeError(
+                f"{tool_name}() takes {len(params)} positional argument"
+                + ('s ' if len(params) != 1 else ' ')
+                + f"but {len(args)} "
+                + ('were' if len(args) > 1 else 'was')
+                + " given"
+            )
+        bound = {key: value for key, value in zip(params, args)}
+
+        for keyword in kwargs:
+            if keyword not in params:
+                raise TypeError(
+                    f"{tool_name}() got an unexpected keyword argument "
+                    f"'{keyword}'"
+                )
+            if keyword in bound:
+                raise TypeError(
+                    f"{tool_name}() got multiple values for argument "
+                    f"'{keyword}'"
+                )
+            bound[keyword] = kwargs[keyword]
+
+        missing: list[str] = []
+        for param in required:
+            if param not in bound:
+                missing.append(param)
+
+        if missing:
+            missing_msg = (
+                f"{tool_name}() missing {len(missing)} required positional argument"
+                + ('s' if len(missing) > 1 else '')
+            )
+            missing_args = ""
+            if len(missing) == 1:
+                missing_args = f"'{missing[0]}'"
+            elif len(missing) == 2:
+                missing_args = f"'{missing[0]}' and '{missing[1]}'"
+            else:
+                for i, arg in enumerate(missing, 1):
+                    missing_args += f"'{arg}'"
+                    if i < len(missing) - 1:
+                        missing_args += ", "
+                    elif i == len(missing) - 1:
+                        missing_args += ", and "
+            raise TypeError(f"{missing_msg}: {missing_args}")
+
+        return call_fn(tool_name, bound)
+
+    wrapper.__name__ = tool_name
+    wrapper.__qualname__ = tool_name
+    wrapper.__doc__ = description
+
+    return wrapper
 
 
 def build_namespace(
