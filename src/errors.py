@@ -14,6 +14,10 @@ class McpError(AgentError):
     pass
 
 
+class McpClientError(McpError):
+    pass
+
+
 class McpToolError(McpError):
     def __init__(self, tool_called: str, error_message: str):
         super().__init__()
