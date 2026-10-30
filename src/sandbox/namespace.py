@@ -27,12 +27,12 @@ def make_tool_fn(
         """
 
         if len(args) > len(params):
+            # Python's wording: "argument" only for 1, "was" only for 1
+            plural = "" if len(params) == 1 else "s"
+            verb = "was" if len(args) == 1 else "were"
             raise TypeError(
-                f"{tool_name}() takes {len(params)} positional argument"
-                + ('s ' if len(params) != 1 else ' ')
-                + f"but {len(args)} "
-                + ('were' if len(args) > 1 else 'was')
-                + " given"
+                f"{tool_name}() takes {len(params)} positional "
+                f"argument{plural} but {len(args)} {verb} given"
             )
         bound = {key: value for key, value in zip(params, args)}
 
@@ -55,23 +55,17 @@ def make_tool_fn(
                 missing.append(param)
 
         if missing:
-            missing_msg = (
-                f"{tool_name}() missing {len(missing)} required positional argument"
-                + ('s' if len(missing) > 1 else '')
-            )
-            missing_args = ""
-            if len(missing) == 1:
-                missing_args = f"'{missing[0]}'"
-            elif len(missing) == 2:
-                missing_args = f"'{missing[0]}' and '{missing[1]}'"
+            # Python's wording: 'a' / 'a' and 'b' / 'a', 'b', and 'c'
+            plural = "" if len(missing) == 1 else "s"
+            quoted = [f"'{name}'" for name in missing]
+            if len(quoted) <= 2:
+                names = " and ".join(quoted)
             else:
-                for i, arg in enumerate(missing, 1):
-                    missing_args += f"'{arg}'"
-                    if i < len(missing) - 1:
-                        missing_args += ", "
-                    elif i == len(missing) - 1:
-                        missing_args += ", and "
-            raise TypeError(f"{missing_msg}: {missing_args}")
+                names = ", ".join(quoted[:-1]) + ", and " + quoted[-1]
+            raise TypeError(
+                f"{tool_name}() missing {len(missing)} required positional "
+                f"argument{plural}: {names}"
+            )
 
         return call_fn(tool_name, bound)
 
