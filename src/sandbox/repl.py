@@ -17,8 +17,8 @@ def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
     if verbose:
         to_print.append("\nExecutionResult:\n")
         to_print.append(f"\tOutcome: {result.outcome.value}\n")
-        to_print.append("\tstdout: " + result.stdout)
-        to_print.append(f"\tstderr: {result.full_traceback}\n")
+        to_print.append("\tstdout: " + result.stdout + "\n")
+        to_print.append(f"\tfull_tracebacks: {result.full_traceback}\n")
         to_print.append(f"\tllm_feedback: {result.llm_feedback}\n")
         to_print.append(f"\tfinal_answer: {result.final_answer}")
 

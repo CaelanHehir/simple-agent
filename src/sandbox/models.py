@@ -3,13 +3,28 @@
 
 import builtins
 from enum import Enum
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Annotated, Literal
+from pydantic import (
+    AfterValidator, BaseModel, ConfigDict, Field, field_validator
+)
 from .constants import (
     MAX_EXECUTION_TIME_SECONDS, DEFAULT_EXECUTION_TIME_SECONDS,
     MIN_EXECUTION_TIME_SECONDS, MAX_MEMORY_MB, DEFAULT_MEMORY_MB,
     MIN_MEMORY_MB
 )
+
+
+def _utf8_safe(text: str) -> str:
+    """
+    """
+
+    # lone surrogates can't be encoded: escape them as \udXXX
+    return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
+# text that must survive the JSON encoding of a message, on both sides
+# (runtime strings in the child, LLM text and tool output in the parent)
+Utf8Str = Annotated[str, AfterValidator(_utf8_safe)]
 
 
 class SandboxModel(BaseModel):
@@ -116,7 +131,7 @@ class ExecutionResult(SandboxModel):
 
     type: Literal["observation"] = "observation"
     outcome: Outcome
-    stdout: str = ""
-    full_traceback: str = ""
-    llm_feedback: str = ""
-    final_answer: str | None = None
+    stdout: Utf8Str = ""
+    full_traceback: Utf8Str = ""
+    llm_feedback: Utf8Str = ""
+    final_answer: Utf8Str | None = None

@@ -17,14 +17,6 @@ from .namespace import build_namespace
 from .constants import PROTOCOL_ERROR_EXIT_CODE, TOOL_ERROR_PREFIX
 
 
-def _utf8_safe(text: str) -> str:
-    """
-    """
-
-    # lone surrogates can't be encoded: escape them as \udXXX
-    return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
-
-
 class SandboxWorker:
     """
     """
@@ -78,7 +70,7 @@ class SandboxWorker:
         try:
             self._io_channel.send(ExecutionResult(
                 outcome=Outcome.RESET,
-                stdout=_utf8_safe(self._buffer.getvalue())
+                stdout=self._buffer.getvalue()
             ))
         except BaseException:
             pass
@@ -250,13 +242,11 @@ class SandboxWorker:
             outcome = Outcome.SUCCESS
             llm_feedback = ""
 
-        # strings produced at runtime must survive the JSON encoding
-        answer = self._answer_storage["answer"]
-
+        # runtime strings are made JSON-safe by the model (Utf8Str)
         return ExecutionResult(
             outcome=outcome,
-            stdout=_utf8_safe(buffer.getvalue()),
-            full_traceback=_utf8_safe(full_traceback),
-            llm_feedback=_utf8_safe(llm_feedback),
-            final_answer=_utf8_safe(answer) if answer is not None else None
+            stdout=buffer.getvalue(),
+            full_traceback=full_traceback,
+            llm_feedback=llm_feedback,
+            final_answer=self._answer_storage["answer"]
         )

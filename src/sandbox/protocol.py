@@ -4,7 +4,7 @@
 from pydantic import TypeAdapter, Field
 from typing import Literal, Any, Annotated, Union
 from enum import Enum
-from .models import SandboxModel, ExecutionResult
+from .models import SandboxModel, ExecutionResult, Utf8Str
 
 
 class Code(SandboxModel):
@@ -12,7 +12,7 @@ class Code(SandboxModel):
     """
 
     type: Literal["code"] = "code"
-    source: str
+    source: Utf8Str
     # numbered by the parent: survives child resets
     step: int = Field(ge=1)
     mode: Literal["exec", "single"] = "exec"
@@ -43,7 +43,7 @@ class ToolResult(SandboxModel):
 
     type: Literal["tool_result"] = "tool_result"
     outcome: ToolOutcome
-    content: str = ""
+    content: Utf8Str = ""
     id: int
 
 

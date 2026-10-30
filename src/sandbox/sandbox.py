@@ -152,6 +152,8 @@ class Sandbox:
         # the note is about an earlier step: it comes first
         separator = "\n\n" if result.llm_feedback else ""
         result.llm_feedback = note + separator + result.llm_feedback
+        separator = "\n\n" if result.full_traceback else ""
+        result.full_traceback = note + separator + result.full_traceback
         return result
 
     def __enter__(self) -> "Sandbox":
@@ -298,6 +300,9 @@ class Sandbox:
                 feedback = result.llm_feedback.rstrip("\n")
                 separator = "\n\n" if feedback else ""
                 result.llm_feedback = feedback + separator + note
+                full_traceback = result.full_traceback.rstrip("\n")
+                separator = "\n\n" if full_traceback else ""
+                result.full_traceback = full_traceback + separator + note
             return self._deliver_pending_note(result)
 
         partial_stdout = (
@@ -306,11 +311,13 @@ class Sandbox:
         code, forced = self._close_child()
         self._spawn_child()
 
+        message = self._reset_message(
+            code, forced, code_sent, self._timed_out,
+            has_output=bool(partial_stdout)
+        )
         return self._deliver_pending_note(ExecutionResult(
             outcome=Outcome.RESET,
             stdout=partial_stdout,
-            llm_feedback=self._reset_message(
-                code, forced, code_sent, self._timed_out,
-                has_output=bool(partial_stdout)
-            )
+            full_traceback=message,
+            llm_feedback=message
         ))
