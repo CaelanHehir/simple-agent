@@ -8,11 +8,7 @@ from typing import Any, Callable, Literal, ParamSpec, TypeVar, Awaitable
 from mcp import Tool, ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
-from src.errors import McpError
-
-
-BASE_SERVER_PATH = "src.mcp_server.mcp_server_"
-HTTP_SERVER_URL = "http://127.0.0.1:8000/mcp"
+from src.errors import McpError, McpClientError
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -25,22 +21,22 @@ def safe_connection(func: CALLABLE) -> CALLABLE:
     async def connect(*args: P.args, **kwargs: P.kwargs) -> R:
         error_text = ("An error occurred while attempting to connect to "
                       "the MCP server. If using HTTP transport, make "
-                      "sure the target server is valid and currently "
-                      "running.")
+                      "sure the target server is currently running.")
         try:
             return await func(*args, **kwargs)
         except BaseExceptionGroup as eg:
             if eg.subgroup((OSError, TransportError)) is None:
                 raise
-            raise McpError(error_text) from eg
+            raise McpClientError(error_text) from eg
         except (OSError, TransportError) as e:
-            raise McpError(error_text) from e
+            raise McpClientError(error_text) from e
     return connect
 
 
 class McpClient:
     def __init__(self, server_type: Literal["mbpp", "swebench"],
-                 transport_type: Literal["stdio", "streamable-http"]) -> None:
+                 transport_type: Literal["stdio", "streamable-http"],
+                 argument: str) -> None:
         if transport_type not in ("stdio", "streamable-http"):
             raise ValueError(f"Unsupported transport type '{transport_type}'")
         if server_type not in ("mbpp", "swebench"):
@@ -49,8 +45,10 @@ class McpClient:
         self.server_type = server_type
         self.transport_type = transport_type
 
-        self.server_path = f"{BASE_SERVER_PATH}{server_type}"
-        self.http_url = HTTP_SERVER_URL
+        if transport_type == "stdio":
+            self.server_path = argument
+        else:
+            self.http_url = argument
 
         self._stack: AsyncExitStack | None = None
         self._session: ClientSession | None = None
@@ -97,8 +95,9 @@ class McpClient:
 
     def get_session(self) -> ClientSession:
         if self._session is None:
-            raise McpError("Client is not connected to an MCP server. "
-                           "Use the connect() method before making requests")
+            raise McpClientError("Client is not connected to an MCP server. "
+                                 "Use the connect() method before making "
+                                 "requests.")
         return self._session
 
     @safe_connection
@@ -113,21 +112,26 @@ class McpClient:
         server = self.get_session()
         output = await server.call_tool(name, args)
         if output.is_error:
-            raise McpError(f"An error occurred while calling tool {name} "
-                           f"with args {args}.\n{output.content[0].text}")
+            raise McpClientError("An error occurred while calling tool "
+                                 f"{name} with args {args}.\n"
+                                 f"{output.content[0].text}")
         return output.structured_content
 
 
 async def main():
+    swebench_server = "src.mcp_server.mcp_server_swebench"
+    mbpp_server = "src.mcp_server.mcp_server_mbpp"
+    http_server = "http://127.0.0.1:8000/mcp"
+
     print("\n--- STDIO TESTS ---\n")
-    mcp_swebench = McpClient("swebench", "stdio")
+    mcp_swebench = McpClient("swebench", "stdio", swebench_server)
     await mcp_swebench.connect()
     print("Swe_bench tools:")
     tools = await mcp_swebench.discover_tools()
     print(tools)
     print()
 
-    mcp_mbpp = McpClient("mbpp", "stdio")
+    mcp_mbpp = McpClient("mbpp", "stdio", mbpp_server)
     await mcp_mbpp.connect()
     print("MBPP tools:")
     print(await mcp_mbpp.discover_tools())
@@ -135,7 +139,7 @@ async def main():
     await mcp_mbpp.close()
 
     print("\n--- HTTP TESTS ---\n")
-    mcp_swebench_http = McpClient("swebench", "streamable-http")
+    mcp_swebench_http = McpClient("swebench", "streamable-http", http_server)
     print("Swe_bench tools:")
     try:
         print(await mcp_swebench_http.discover_tools())
@@ -147,20 +151,22 @@ async def main():
     tool_name = "list_files"
     tool_args = {"directory": "src/mcp_server", "pattern": "*.py"}
     print(f"Calling {tool_name}...")
-    print(await mcp_swebench.request_tool_call(tool_name, tool_args))
+    output = await mcp_swebench.request_tool_call(tool_name, tool_args)
+    print(output["result"])
     print()
 
     tool_name = "run_command"
     tool_args = {"command": "ls -A", "workdir": None}
     print(f"Calling {tool_name}...")
-    print(await mcp_swebench.request_tool_call(tool_name, tool_args))
+    output = await mcp_swebench.request_tool_call(tool_name, tool_args)
+    print(output["result"])
     print()
 
     tool_name = "get_patch"
     tool_args = {}
     print(f"Calling {tool_name}...")
-    result = await mcp_swebench.request_tool_call(tool_name, tool_args)
-    print(result["result"])
+    output = await mcp_swebench.request_tool_call(tool_name, tool_args)
+    print(output["result"])
     print()
 
     await mcp_swebench.close()
