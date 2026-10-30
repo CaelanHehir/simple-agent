@@ -125,6 +125,8 @@ In order:
 - **Errors separate from stdout** (truncating stdout never cuts the error; "did it fail?"
   needs no parsing). Full traceback → `full_traceback` (and later the log, subject
   p. 28); filtered one → `llm_feedback`.
+- **Every sandbox note goes into both fields** (soft timeout in the child; late restart,
+  pending note, `RESET` message in the parent): the log must show what the LLM was told.
 - **`ExecutionResult`:** one type per field; `""` = nothing (no meaning of its own),
   `None` only where empty is a legitimate value (`final_answer("")`). `Outcome` is a
   `(str, Enum)` (`StrEnum` is 3.11+). A final answer is a *success that carries an
@@ -140,9 +142,15 @@ In order:
   `_sources`. Only frames from `_sources` are kept (host/library frames = noise + host
   path leak; the exception line still carries library messages). Format mirrors
   Python's (`  Step N, line M, in f` + code line). Invalid `lineno` → no code line.
-- **Unencodable strings:** every runtime string leaving the worker (`stdout`,
-  tracebacks, `final_answer`) goes through `_utf8_safe` (`backslashreplace`). Compile
-  errors don't need it (they only echo `source`). Chosen over a Pydantic validator.
+- **Unencodable strings (2b, 2c):** every free-text message field (`stdout`,
+  tracebacks, `final_answer`, `Code.source`, `ToolResult.content`) is a `Utf8Str`
+  (`models.py`): `_utf8_safe` (`backslashreplace`) runs as an `AfterValidator` when the
+  message is built, on both sides. Was call sites in the worker (2b); switched once the
+  parent needed it too (LLM text, tool output, tool error messages): one declaration per
+  field, no call site to forget. Rejected: cleaning in `Channel.send` (it gets a model,
+  and `model_dump_json` is what raises: no string to clean yet). `ToolCall.args` not
+  covered: a surrogate there fails in the child's `send`, inside the LLM's code → a
+  normal traceback. Cost: validation silently changes data (one-way escape).
 - `compile()` raises `ValueError` on null bytes on 3.10 → caught with `SyntaxError`, in
   `execute()` and around `codeop` in the REPL.
 - stdout: fresh `StringIO` per call, `redirect_stdout` tight around `exec` (inside the
@@ -214,6 +222,16 @@ In order:
   + `_pending_note` → bare `raise` (handling, not swallowing: it still reaches the loop).
   A second Ctrl-C during the drain → `kill()`, same respawn path. Tool calls received
   during the drain are ignored.
+- **Ctrl-C during a tool call re-arms the hard timer** (`timer_paused`, `time_left`
+  measured before the pause) before draining: else a child that ignores the SIGINT and
+  calls a tool again deadlocks with the drain (both waiting) until a second Ctrl-C.
+  `cancel()` + `join()` first (the Ctrl-C may land mid-pause: never two timers).
+  Answering the drained `ToolCall`s instead: polish (TODO), the timer alone bounds it.
+- **The drained reply is discarded, partial stdout included** (accepted): `execute()`
+  raises, so no result carries it, and Ctrl-C = a human stopping the run (the LLM never
+  sees that step). Unrequested timeouts keep their partial stdout (normal return path).
+  If the orchestrator must continue after a Ctrl-C: a custom exception with
+  `partial_stdout`. Rejected for now: stashing it in the pending note.
 - Child: the SIGINT handler raises `ExecutionInterrupted` only while `_running`
   (otherwise returns: idle race).
 - **`_pending_note`:** a reset that happened while raising is told on the next result
@@ -237,6 +255,20 @@ In order:
 - **In the child:** errors come back as a **string** with `TOOL_ERROR_PREFIX =
   "[TOOL ERROR] "`, not an exception. The wrapper writes the `UNAVAILABLE` message (it
   knows its name).
+- **Wrapper = a Python function over named args** (item 11): `(*args, **kwargs)`, bound
+  with the schema's `properties` order (every param is positional-or-keyword: JSON
+  Schema has no positional-only / keyword-only); `required` only for the missing check,
+  done last on `bound`. Bad call → `TypeError` with **Python's exact wording** (the LLM
+  knows it), names only, never values (a whole `code` string would eat the token
+  budget). No type checks (a Python function doesn't either; the server's error comes
+  back as `[TOOL ERROR]`); defaults not filled (left out, the server applies them). The
+  tool name is data (schema `name`), never introspected (`co_name` = `_run_tests`).
+- **Factory in `namespace.py`** (item 12): `make_tool_fn(call_fn, tool_name, schema,
+  description)`; `call_fn` = the worker's `_call_tool` (no `self`, testable alone).
+  `params` / `required` read once at build time (`.get` fallbacks: no `properties` = no
+  params, no `required` = all optional); `__name__` = `__qualname__` = tool name, `__doc__`
+  = MCP `description` (else `None`). Tool dicts use the spec's `inputSchema` spelling.
+  Types are left to the server (JSON Schema ≠ Python types; it validates anyway).
 - **Tool-call ids:** an `int` counter on the worker. Mismatch = protocol out of sync = our
   bug → **uncatchable** exit (`os._exit(PROTOCOL_ERROR_EXIT_CODE = 70)`; a `raise` would
   start inside the LLM's code, which can swallow it) → the parent's reset path resyncs.

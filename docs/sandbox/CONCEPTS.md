@@ -197,6 +197,11 @@ design choices (those are in `DECISIONS.md`).
   **ask the alarm, not the exception**: the raise stops the code, a flag set by our
   handler says what happened. `signal.signal` takes any `(signum, frame)` callable, so a
   bound method works.
+- **Dying from a handler:** `sys.exit` raises `SystemExit` into the interrupted frame (the
+  LLM's code can catch it). `signal(SIG_DFL)` + `os.kill(self)` = killed by the kernel,
+  uncatchable, exit code `-signum`; `os._exit` = no exception, no `finally`, no `atexit`.
+  Swallowing `BaseException` just before dying is fine: the rule is about hiding
+  interrupts from whoever must react, and letting one escape would skip the death.
 - **`time.monotonic()` is a clock you read, not a stopwatch you start:** only the
   difference of two readings means something. Unlike wall time, it never jumps back.
 - **Pausing a `threading.Timer`:** no pause, no time left → stop it (`cancel` + `join`)
@@ -228,6 +233,12 @@ design choices (those are in `DECISIONS.md`).
 - **Error handlers:** `"replace"` → `?` (loses information); `"backslashreplace"` →
   `\ud800` (exact, one-way: 6 plain characters, never turned back into the surrogate);
   `"surrogatepass"` → invalid UTF-8 bytes (moves the problem).
+- **A crash between a request and its reply desyncs the pipe** (seen in 2c): the parent
+  raised before sending a `ToolResult`, the child kept waiting, and read the *next*
+  `Code` as its tool result (`ValidationError: missing`). Every request must get exactly
+  one reply, or the child must be reset.
+- A surrogate escaped by `backslashreplace` in *source* code comes back to life inside a
+  string literal (`"\ud800"` is an escape again) and is a `SyntaxError` outside one.
 
 ## Typing and Pydantic adapters
 - Stream hint = **`typing.TextIO`** (`io` has no `TextIO`). Runtime class
@@ -242,6 +253,29 @@ design choices (those are in `DECISIONS.md`).
   Pydantic reads `type` first and validates against that model only.
 - **Naming:** a type alias is a type → `CapWords` (`ParentIncoming`); module-level
   adapter instances are constants → `UPPER_SNAKE` (`CODE_ADAPTER`).
+
+## Calls and arguments
+- **`A if c else B` binds looser than `+`:** `"x" + "s" if n > 1 else ""` is
+  `("x" + "s") if n > 1 else ""` → parenthesize the conditional.
+- Python's bad-call wording (3.10): `takes N positional argument(s) but M was/were given`
+  (`takes from X to Y` with defaults), `got an unexpected keyword argument 'x'`, `got
+  multiple values for argument 'a'` (checked before the count), `missing N required
+  positional argument(s): 'a'` / `'a' and 'b'` / `'a', 'b', and 'c'` (parameter order).
+- **Late binding:** a closure looks a variable up when *called*, not when created →
+  `[f() for f in [lambda: i for i in range(3)]]` = `[2, 2, 2]`. A factory call gives
+  each function its own scope (`lambda i=i:` also works but adds a parameter).
+- `__qualname__` = path from the module (`C._echo`, `make.<locals>.wrapper`); shown by
+  `repr` and Python's own bad-call errors. Traceback frames use `co_name`, which neither
+  attribute changes.
+- `*args: T` / `**kwargs: T` type each *element* (`args` is `tuple[T, ...]`, `kwargs`
+  `dict[str, T]`); `Callable[..., str]` = any arguments.
+- **MCP tool:** `name`, `description`?, `inputSchema` (JSON Schema: `properties` in
+  signature order, `required`?, per-property `type`, `items`, `default`, generated
+  `title`), `outputSchema`?. The SDK object spells it `input_schema`. A default of `inf`
+  is not valid JSON (`read_file.end_line`).
+- A function has no clean "my own name": `sys._getframe().f_code.co_name` is the *code*
+  name (shared by every function a factory builds); a name that is data goes in a
+  variable.
 
 ## Async and the MCP SDK
 - Why async: programs that mostly **wait** (network, pipes) can wait on several things in
@@ -277,6 +311,11 @@ design choices (those are in `DECISIONS.md`).
 - Editable install = a `.pth` file in `site-packages` adding a dir to `sys.path`; with
   `packages = ["src"]` that dir is the repo root (root files become importable too).
   Changing `pyproject.toml` needs `uv sync` to rebuild it.
+- **`uv run sandbox` needs all three sections** (tested): `[project.scripts]` = *what*
+  command to make; `[build-system]` = *who* installs the project (without it uv treats
+  it as non-packaged: deps only, no command → "Failed to spawn"); hatch `packages` =
+  *what* gets installed (default: a package named after the project, `agent_smith/` or
+  `src/agent_smith/`; neither exists → "Unable to determine which files to ship").
 - `dotenv` on PyPI is only a shim over `python-dotenv` (same `import dotenv`).
 
 ## Git

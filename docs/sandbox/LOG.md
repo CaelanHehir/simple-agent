@@ -27,7 +27,13 @@ Where the sandbox stands and what's next. Start here.
 - **2026-10-30**: `src` as the installed package (written by Claude); merged
   `mcp-server` into `sandbox_mcp`, deps cleaned; read the teammates' MCP code; MCP
   client lifetime design (option A); item 9 guide in `scratch/INSTRUCTIONS.md`; work log
-  split into `docs/sandbox/`.
+  split into `docs/sandbox/`. `McpClient` per-call session issue written up for the team
+  (`docs/mcp_session_issue.md`). 2c: `Utf8Str` on the models (written by Claude). Item 5 read through. Item 6
+  tests all pass in a real terminal; parent notes also into `full_traceback`. 6b: hard
+  timer re-armed on Ctrl-C during a tool (written by Claude).
+  Item 11: `run_tests` wrapper written by hand, tested end to end.
+  Item 12 started: `make_tool_fn` in `namespace.py` written by hand, unit-tested;
+  wrappers not registered yet (the sandbox has no tools right now).
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -36,7 +42,7 @@ installed package, entry point `src.sandbox.__main__:main`, child run as
 
 | Side | File | Role |
 |---|---|---|
-| Shared | `models.py` | `SandboxConfig`, `ExecutionResult`, `Outcome` (all on `SandboxModel`) |
+| Shared | `models.py` | `SandboxConfig`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
 | | `protocol.py` | `Code`, `ToolCall`, `ToolResult` + `TypeAdapter` constants |
 | | `channel.py` | `Channel`: one JSON line per message, `receive(adapter)` |
 | | `errors.py`, `constants.py` | exceptions; bounds, grace periods, exit codes |
@@ -56,7 +62,10 @@ tool-call round trip with a local `echo` tool.
 **Not yet:** MCP (no real tools), filesystem, network, memory limits, sandbox manual.
 
 ## Next
-1. **Item 9:** MCP probe script, see `scratch/INSTRUCTIONS.md`.
-2. Tell the team: `mcp_tools_mbpp.py` crashes without a transport argument (the subject
-   runs it with none); who owns the MCP client.
-3. **Item 10:** MCP client in the parent (option A, see `DECISIONS.md` › MCP).
+1. **Item 12:** register the wrappers in the worker (hand-written tool list), fix E501,
+   re-run the end-to-end test; then item 13 (manual).
+2. **Item 9:** MCP probe script, see `scratch/INSTRUCTIONS.md`.
+3. Tell the team: `mcp_tools_mbpp.py` crashes without a transport argument (the subject
+   runs it with none); who owns the MCP client; `read_file`'s `end_line = inf` default
+   isn't valid JSON (use `None`); `McpClient` session per call (`docs/mcp_session_issue.md`).
+4. **Item 10:** MCP client in the parent (option A, see `DECISIONS.md` › MCP).
