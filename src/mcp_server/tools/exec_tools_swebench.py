@@ -36,11 +36,22 @@ def run_command(command: str, workdir: str | None = None) -> str:
 
 @truncate_output
 def run_tests() -> str:
+    """ Executes the evaluation script. This implementation does not actually
+    work yet.
+
+    Args:
+        None
+
+    Returns:
+        The evaluation script's output.
+
+    Raises:
+        McpToolError, if an error occurred while attempting to run the script.
+    """
     testbed = os.environ.get("TESTBED_PATH")
-    script = os.environ.get("EVAL_SCRIPT_PATH")
-    if not testbed or not script or not os.path.isfile(script):
-        return ("ERROR: no eval script configured (EVAL_SCRIPT_PATH missing "
-                "or not a file).")
+    script = "eval.sh"
+    if not testbed:
+        return ("ERROR: no eval script configured (eval.sh missing).")
     try:
         result = execute(["bash", script], testbed, TOOL_TIMEOUT)
     except McpError as e:
