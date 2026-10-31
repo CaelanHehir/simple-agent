@@ -41,7 +41,9 @@ Where the sandbox stands and what's next. Start here.
   fake tool list in the worker (by Claude). Style review; `Optional` → `X | None`.
   ~1,070 lines of code in `src/sandbox/`. Specs → child via `argv[2]` (by hand);
   `ToolSpec` / `ToolSpecs` models + refactor off dicts (by Claude); tool round trip
-  tested end to end through a real `Sandbox`.
+  tested end to end through a real `Sandbox`. `RESERVED_BUILTIN_NAMES` (constant by
+  Claude, check by hand); startup handshake `Ready` and `Popen`'s `OSError` →
+  `SandboxError` (by Claude). Team items gathered in Next.
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -70,10 +72,12 @@ tool-call round trip with a local `echo` tool.
 **Not yet:** MCP (no real tools), filesystem, network, memory limits, sandbox manual.
 
 ## Next
-1. **Item 12** leftovers (shared reserved-names constant), then **item 13** (manual
-   from `list[ToolSpec]`).
-2. **Item 9:** MCP probe script, see `scratch/INSTRUCTIONS.md`.
-3. Tell the team: `mcp_tools_mbpp.py` crashes without a transport argument (the subject
-   runs it with none); who owns the MCP client; `read_file`'s `end_line = inf` default
-   isn't valid JSON (use `None`); `McpClient` session per call (`docs/mcp_session_issue.md`).
-4. **Item 10:** MCP client in the parent (option A, see `DECISIONS.md` › MCP).
+1. **Item 13:** sandbox manual from `list[ToolSpec]` (item 12 done, bar a unit test for
+   the reserved-names check).
+2. **Item 9:** MCP probe script. The guide was deleted with `scratch/` (`fe12b36`):
+   `git show fe12b36^:scratch/INSTRUCTIONS.md`.
+3. **Item 10:** adapt `McpClient` **with the team**, then a new `McpLayer` (option A, see
+   `DECISIONS.md` › MCP): hands `Sandbox` a `list[ToolSpec]` + one `call(name, args) ->
+   str`.
+4. **Tell the team:** new `Sandbox` API, catch `SandboxError` per task, tool-name
+   rules, MBPP default transport, `end_line = inf`, pair on `McpClient`.

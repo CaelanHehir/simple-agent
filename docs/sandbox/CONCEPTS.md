@@ -284,6 +284,12 @@ design choices (those are in `DECISIONS.md`).
 - **Identifiers:** `str.isidentifier()` checks characters only (`"class"` → `True`);
   `keyword.kwlist` = hard keywords, `keyword.softkwlist` = `match`, `case`, `_` (valid
   names).
+- **Exception translation:** catch a low-level error where it happens and re-raise your
+  own type: `raise MyError("context") from e` keeps the original as `__cause__` (shown
+  in the traceback). `Popen` failures are all `OSError` subclasses (`BlockingIOError`
+  EAGAIN, ENOMEM, E2BIG, `FileNotFoundError`).
+- **Zombie:** a finished child stays in the process table until its parent reads its
+  exit status (`wait()`); `kill()` on an already-dead child is harmless in `subprocess`.
 - **Null object pattern:** instead of `X | None` + checks at every use, store a default
   object with the same interface that does nothing or raises.
 - A function has no clean "my own name": `sys._getframe().f_code.co_name` is the *code*

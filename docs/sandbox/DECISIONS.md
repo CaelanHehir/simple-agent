@@ -174,6 +174,21 @@ In order:
   number. Rejected: a start offset in argv. Later, the orchestrator may pass the step.
 - No replay, no snapshot after a kill: respawn with an **empty namespace** and say so.
 
+- **Startup handshake:** every child's first message is `Ready(error=None | text)`, sent
+  after config, tools, worker and signal handlers are set up (`except Exception` →
+  `Ready(error=traceback)` + `sys.exit(1)`). `_spawn_child` waits for it: EOF or an error
+  → `_close_child` (doesn't trust the child to exit) + `SandboxError` with the child's
+  traceback. Covers respawns too. Why: startup death and death mid-run both looked like
+  EOF → `RESET` on every step. Rejected: a new `Outcome` (outcomes are for the LLM; it
+  can't fix a broken setup). No timeout on the wait: startup does no I/O or loops.
+- **`SandboxError` = "this sandbox can't run anymore"**, the one exception callers catch,
+  from `Sandbox(...)` and from `execute()` (a failed respawn is the environment: memory,
+  process limit, never a code bug since the first spawn worked). `Popen`'s `OSError`
+  translated in a **narrow** `try` (only `Popen`, so a bug elsewhere isn't relabeled),
+  `from e` keeps the cause. The orchestrator catches it **per task** (task failed,
+  run continues): an uncaught crash fails the evaluation. Rejected: retrying the
+  respawn (same environment, same failure).
+
 ## Timeout
 - **Two timers:** soft in the child, hard in the parent. MCP waiting time counts for
   **neither** (both pause during a tool call).
@@ -302,6 +317,16 @@ In order:
   `Sandbox`. Rejected: `AsyncExitStack` opened and closed from separately submitted
   coroutines (the SDK's anyio task groups must be exited by the task that entered them);
   `asyncio.run` per call (the session dies with its loop).
+- **Ownership** (2026-10-31): `McpClient` adapted **with the team** (one long-lived
+  session, any `--mcp-stdio` / `--mcp-server`), plus a new **`McpLayer`** between it and
+  the sandbox: owns the client (option A thread + loop), exposes `list[ToolSpec]` and
+  `call(name, args) -> str`. Rejected: writing a separate sandbox-only client (two
+  clients to maintain).
+- **Split by what each knows:** `McpClient` = MCP only (transport, session, async
+  `list_tools` / `call_tool` → SDK objects), knows nothing about the sandbox, stays
+  usable in the team's tests. `McpLayer` = the bridge: background thread + loop, `Tool`
+  → `ToolSpec`, `CallToolResult` → `str` (raise on `is_error`), blocking `call` for
+  `Sandbox`'s thread.
 - **The MCP layer is separate from `Sandbox`** (2026-10-31): it connects, runs
   `list_tools()` once and hands `Sandbox` the tool specs and one call
   function. Why: keeps "`_run_tool` never knows about MCP", fake tools in tests, the
@@ -313,6 +338,11 @@ In order:
   reserved (`final_answer`, `__import__`, authorized builtins, any `__` prefix), duplicate
   → fail with a clear error. Rejected: checking in the child (startup death looks like a
   crash → respawn loop, message lost); skipping bad tools with a warning (silent).
+- **Reserved names = one constant** (`RESERVED_BUILTIN_NAMES`, `constants.py`), read by
+  `validate_tool_names`; `build_namespace` collects its own builtins in a dict, checks the
+  keys **equal** the constant (both directions) before installing. Rejected: a config
+  field (a `config.json` could un-reserve `__import__`; it's a fact of the code, not a
+  setting); one constant per name (forgetting the set stays silent).
 - **Which exception: who can fix it?** The user (bad config or server) → `ConfigError`,
   clean CLI message (bad tool names: the server is outside our code). A developer
   (`Sandbox` wired wrong) → a standard `ValueError` with its traceback. Rejected:
