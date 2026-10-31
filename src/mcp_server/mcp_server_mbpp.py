@@ -1,9 +1,9 @@
 import sys
 import asyncio
-from mcp.server import MCPServer
 from src.errors import McpError
-from src.mcp_server.tools import exec_tools_mbpp
+from mcp.server import MCPServer
 from src.mcp_server.prompts import mbpp_prompts
+from src.mcp_server.tools import exec_tools_mbpp
 from src.mcp_server.resources import example_resource
 
 
