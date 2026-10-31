@@ -3,7 +3,7 @@
 
 import signal
 import sys
-from .models import SandboxConfig
+from .models import SandboxConfig, ToolSpecs
 from .channel import Channel
 from .protocol import Code, CODE_ADAPTER
 from .worker import SandboxWorker
@@ -16,7 +16,8 @@ def main() -> None:
     # setup
     channel = Channel(sys.stdin, sys.stdout)
     config = SandboxConfig.model_validate_json(sys.argv[1])
-    worker = SandboxWorker(config, channel)
+    tools = ToolSpecs.model_validate_json(sys.argv[2]).tools
+    worker = SandboxWorker(config, tools, channel)
     signal.signal(signal.SIGALRM, worker.sigalrm_handler)
     signal.signal(signal.SIGINT, worker.sigint_handler)
     signal.signal(signal.SIGTERM, worker.sigterm_handler)

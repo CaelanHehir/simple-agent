@@ -3,7 +3,7 @@
 
 import builtins
 from enum import Enum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from pydantic import (
     AfterValidator, BaseModel, ConfigDict, Field, field_validator
 )
@@ -112,6 +112,27 @@ class SandboxConfig(SandboxModel):
             )
 
         return value
+
+
+class ToolSpec(SandboxModel):
+    """
+    """
+
+    # built from an unknown server's tools: extra fields (title,
+    # annotations, ...) are dropped, not rejected
+    model_config = ConfigDict(extra="ignore", strict=False)
+
+    name: str
+    description: str | None = None
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolSpecs(SandboxModel):
+    """
+    """
+
+    # wrapper: one JSON document for the whole list (argv[2] of the child)
+    tools: list[ToolSpec] = Field(default_factory=list)
 
 
 class Outcome(str, Enum):

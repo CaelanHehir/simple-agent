@@ -9,7 +9,9 @@ import time
 from types import TracebackType
 from typing import Literal, Callable, Any
 from .errors import SandboxError
-from .models import SandboxConfig, ExecutionResult, Outcome
+from .models import (
+    SandboxConfig, ExecutionResult, Outcome, ToolSpec, ToolSpecs
+)
 from .namespace import validate_tool_names
 from .protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER
@@ -37,19 +39,19 @@ class Sandbox:
             self,
             config: SandboxConfig,
             call_fn: Callable[[str, dict[str, Any]], str] | None = None,
-            tools: list[dict[str, Any]] | None = None
+            tools: list[ToolSpec] | None = None
     ) -> None:
         """
         """
 
         self._config = config
-        if tools is not None and call_fn is None:
+        if tools and call_fn is None:
             raise ValueError(
                 "Sandbox got tools but no call_fn: "
                 "the tools could never be run"
             )
         self._tools = tools if tools is not None else []
-        self._tool_names = {tool['name'] for tool in self._tools}
+        self._tool_names = {tool.name for tool in self._tools}
         self._call_fn = call_fn if call_fn is not None else _no_tool_backend
 
         self._step = 1
@@ -67,7 +69,8 @@ class Sandbox:
         self._child = subprocess.Popen(
             args=[
                 sys.executable, "-X", "utf8", "-m",
-                "src.sandbox.child", self._config.model_dump_json()
+                "src.sandbox.child", self._config.model_dump_json(),
+                ToolSpecs(tools=self._tools).model_dump_json()
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

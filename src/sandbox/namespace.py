@@ -7,12 +7,12 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import Any, Mapping, Sequence, Callable
 from types import ModuleType
-from .models import SandboxConfig
+from .models import SandboxConfig, ToolSpec
 from .errors import FinalAnswer, ConfigError
 
 
 def validate_tool_names(
-        tools: list[dict[str, Any]],
+        tools: list[ToolSpec],
         config: SandboxConfig
 ) -> None:
     """
@@ -20,7 +20,7 @@ def validate_tool_names(
 
     seen: set[str] = set()
     for tool in tools:
-        name: str = tool['name']
+        name = tool.name
         if not name.isidentifier():
             raise ConfigError(
                 f"MCP tool {name!r} is not a valid Python identifier: "
@@ -119,7 +119,7 @@ def make_tool_fn(
 
 def build_namespace(
     config: SandboxConfig,
-    tools: list[dict[str, Any]],
+    tools: list[ToolSpec],
     call_fn: Callable[[str, dict[str, Any]], str]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
@@ -136,9 +136,9 @@ def build_namespace(
     for tool in tools:
         tool_fn = make_tool_fn(
             call_fn=call_fn,
-            tool_name=tool['name'],
-            schema=tool['inputSchema'],
-            description=tool.get('description', None)
+            tool_name=tool.name,
+            schema=tool.input_schema,
+            description=tool.description
         )
         namespace["__builtins__"][tool_fn.__name__] = tool_fn
 

@@ -11,7 +11,7 @@ from typing import Literal, Any
 from types import FrameType
 from .channel import Channel
 from .errors import FinalAnswer, ExecutionTimeout, ExecutionInterrupted
-from .models import SandboxConfig, ExecutionResult, Outcome
+from .models import SandboxConfig, ExecutionResult, Outcome, ToolSpec
 from .protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
 from .namespace import build_namespace
 from .constants import PROTOCOL_ERROR_EXIT_CODE, TOOL_ERROR_PREFIX
@@ -24,7 +24,7 @@ class SandboxWorker:
     def __init__(
             self,
             config: SandboxConfig,
-            tools: list[dict[str, Any]],
+            tools: list[ToolSpec],
             io_channel: Channel
     ) -> None:
         """
@@ -35,46 +35,10 @@ class SandboxWorker:
         self._config = config
         self._halted: bool = False
         self._running: bool = False
-        # current step's stdout: read by sigterm_handler
         self._buffer: io.StringIO = io.StringIO()
-        # one call in flight at a time: the id only checks the reply
         self._tool_call_id: int = 0
 
-        # TEMPORARY (item 12): stands in for list_tools() until item 10.
-        # Same shape as an MCP Tool (name, description, inputSchema).
-        fake_tools: list[dict[str, Any]] = [
-            {
-                "name": "run_tests",
-                "description": "Checks that the submitted code passes a "
-                               "list of tests.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "code": {"type": "string"},
-                        "test_list": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                        },
-                    },
-                    "required": ["code", "test_list"],
-                },
-            },
-            {
-                "name": "echo",
-                "description": "Returns its message, repeated `times` "
-                               "times.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "message": {"type": "string"},
-                        "times": {"type": "integer", "default": 1},
-                    },
-                    "required": ["message"],
-                },
-            },
-        ]
-
-        n_s, a_s = build_namespace(config, fake_tools, self._call_tool)
+        n_s, a_s = build_namespace(config, tools, self._call_tool)
         self._namespace: dict[str, Any] = n_s
         self._answer_storage: dict[str, Any] = a_s
 
