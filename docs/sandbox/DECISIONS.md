@@ -245,7 +245,15 @@ In order:
   only *shadows* the tool, `del read_file` brings it back.
 - Tools are discovered at runtime; wrappers and the sandbox manual come from the same
   schema. MCP tools run outside the sandbox.
-- **Contract:** `Sandbox(config, tools: dict[str, Callable[..., str]] | None = None)`.
+- **Contract** (2026-10-31): `Sandbox(config, call_fn=None, tools=None)`. **Data and
+  behavior split:** `tools` = specs only (`list[ToolSpec]`: name, description, schema;
+  validated, sent to the child, used for the manual); `call_fn(name, args) -> str` = one
+  callable from the MCP layer (a function can't cross the JSON channel). Rejected: a
+  `dict[str, Callable]` (no schemas) and a callable inside each spec (stripped before
+  sending). `UNAVAILABLE` = name not in the parent's own set of names (never forward a
+  name just because the child asked). No `call_fn` → null object `_no_tool_backend`
+  (raises → `TOOL_ERROR`), so the type is never `None`. Tools without `call_fn` →
+  `ValueError` at startup; `call_fn` without tools = OK (a server with zero tools).
   `_run_tool` → `UNAVAILABLE` (unknown name) / `TOOL_ERROR` (`except Exception`,
   `"Type: message"`) / `SUCCESS`. A non-`str` return → `TOOL_ERROR` "returned int instead
   of str" (a contract violation = our bug, shown, not hidden by `str()`). `_run_tool`
@@ -267,7 +275,17 @@ In order:
   description)`; `call_fn` = the worker's `_call_tool` (no `self`, testable alone).
   `params` / `required` read once at build time (`.get` fallbacks: no `properties` = no
   params, no `required` = all optional); `__name__` = `__qualname__` = tool name, `__doc__`
-  = MCP `description` (else `None`). Tool dicts use the spec's `inputSchema` spelling.
+  = MCP `description` (else `None`).
+- **`ToolSpec` model** (`models.py`): `name`, `description: str | None`, `input_schema`
+  (SDK spelling: our own parent ↔ child format, no alias / `by_alias`). `extra="ignore"`,
+  not strict: built straight from an SDK `Tool` dump (`title`, `annotations`, ... dropped).
+  Rejected: plain dicts (the `input_schema` / `inputSchema` `KeyError` mypy couldn't see;
+  the child trusted unvalidated data).
+- **Specs reach the child via `argv[2]`**, like the config: startup data in argv, the
+  channel only for the run loop; a respawn re-sends them for free. A `ToolSpecs` wrapper
+  model = one JSON document for the list (rejected: a `TypeAdapter`). Known limit: one
+  argument ≤ 128 KiB on Linux (`MAX_ARG_STRLEN`); measured MBPP 594 B, SWE-bench 4,777 B
+  (9 tools) → ~27× margin; only a huge unknown server would hit it (`OSError` at spawn).
   Types are left to the server (JSON Schema ≠ Python types; it validates anyway).
 - **Tool-call ids:** an `int` counter on the worker. Mismatch = protocol out of sync = our
   bug → **uncatchable** exit (`os._exit(PROTOCOL_ERROR_EXIT_CODE = 70)`; a `raise` would
@@ -284,3 +302,19 @@ In order:
   `Sandbox`. Rejected: `AsyncExitStack` opened and closed from separately submitted
   coroutines (the SDK's anyio task groups must be exited by the task that entered them);
   `asyncio.run` per call (the session dies with its loop).
+- **The MCP layer is separate from `Sandbox`** (2026-10-31): it connects, runs
+  `list_tools()` once and hands `Sandbox` the tool specs and one call
+  function. Why: keeps "`_run_tool` never knows about MCP", fake tools in tests, the
+  connection outlives child respawns, the orchestrator reads the same list for the manual.
+  Caller opens it before and closes it after `Sandbox` (nested `with`). Rejected:
+  `Sandbox.__init__` calling `list_tools()` itself (every test needs a server).
+- **Tool names checked in the parent, at startup** (`validate_tool_names`), before the
+  child is spawned: not an identifier, hard keyword (`keyword.kwlist`; soft ones allowed),
+  reserved (`final_answer`, `__import__`, authorized builtins, any `__` prefix), duplicate
+  → fail with a clear error. Rejected: checking in the child (startup death looks like a
+  crash → respawn loop, message lost); skipping bad tools with a warning (silent).
+- **Which exception: who can fix it?** The user (bad config or server) → `ConfigError`,
+  clean CLI message (bad tool names: the server is outside our code). A developer
+  (`Sandbox` wired wrong) → a standard `ValueError` with its traceback. Rejected:
+  `ValueError` for tool names (`__main__` catching it would hide real bugs);
+  `BaseException` subclasses (only for control flow inside the LLM's code).

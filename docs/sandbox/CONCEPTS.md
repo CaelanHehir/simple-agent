@@ -271,8 +271,21 @@ design choices (those are in `DECISIONS.md`).
   `dict[str, T]`); `Callable[..., str]` = any arguments.
 - **MCP tool:** `name`, `description`?, `inputSchema` (JSON Schema: `properties` in
   signature order, `required`?, per-property `type`, `items`, `default`, generated
-  `title`), `outputSchema`?. The SDK object spells it `input_schema`. A default of `inf`
+  `title`), `outputSchema`?. The SDK object spells it `input_schema` (`mcp` 2.3.0,
+  snake_case fields; the wire JSON is camelCase). A default of `inf`
   is not valid JSON (`read_file.end_line`).
+- **Bound method:** `self.f` = function + instance, nothing runs; `self.x` inside is
+  looked up at **call** time → attributes must exist before the first call, not before
+  binding.
+- **Name lookup:** locals → globals → builtins. `final_answer = 3` adds a global that
+  *shadows* the builtin (the builtin is untouched, `del` restores it); the namespace
+  persists, so it stays broken in later steps. Built-in C functions expose the real
+  `builtins` module as `print.__self__`.
+- **Identifiers:** `str.isidentifier()` checks characters only (`"class"` → `True`);
+  `keyword.kwlist` = hard keywords, `keyword.softkwlist` = `match`, `case`, `_` (valid
+  names).
+- **Null object pattern:** instead of `X | None` + checks at every use, store a default
+  object with the same interface that does nothing or raises.
 - A function has no clean "my own name": `sys._getframe().f_code.co_name` is the *code*
   name (shared by every function a factory builds); a name that is data goes in a
   variable.

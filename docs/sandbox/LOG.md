@@ -34,6 +34,14 @@ Where the sandbox stands and what's next. Start here.
   Item 11: `run_tests` wrapper written by hand, tested end to end.
   Item 12 started: `make_tool_fn` in `namespace.py` written by hand, unit-tested;
   wrappers not registered yet (the sandbox has no tools right now).
+- **2026-10-31**: item 12 continued. Wrappers registered by `build_namespace` (by hand);
+  `validate_tool_names` in the parent at startup (by hand, messages by Claude); MCP layer
+  decided **separate** from `Sandbox`; tools split into data (specs) + behavior (one
+  `call_fn`); `_run_tool` rewritten on it (by hand); null object `_no_tool_backend` and
+  fake tool list in the worker (by Claude). Style review; `Optional` → `X | None`.
+  ~1,070 lines of code in `src/sandbox/`. Specs → child via `argv[2]` (by hand);
+  `ToolSpec` / `ToolSpecs` models + refactor off dicts (by Claude); tool round trip
+  tested end to end through a real `Sandbox`.
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -42,15 +50,15 @@ installed package, entry point `src.sandbox.__main__:main`, child run as
 
 | Side | File | Role |
 |---|---|---|
-| Shared | `models.py` | `SandboxConfig`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
+| Shared | `models.py` | `SandboxConfig`, `ToolSpec`, `ToolSpecs`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
 | | `protocol.py` | `Code`, `ToolCall`, `ToolResult` + `TypeAdapter` constants |
 | | `channel.py` | `Channel`: one JSON line per message, `receive(adapter)` |
 | | `errors.py`, `constants.py` | exceptions; bounds, grace periods, exit codes |
 | Child | `child.py` | entry point: config from argv, signal handlers, main loop |
 | | `worker.py` | `SandboxWorker`: `execute()`, tracebacks, timers, tool proxies |
-| | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer` |
+| | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer`, tool wrappers (`make_tool_fn`); `validate_tool_names` (called by the parent) |
 | Parent | `__main__.py`, `args.py`, `loader.py` | CLI, config loading |
-| | `sandbox.py` | `Sandbox`: spawn/respawn, `execute()`, hard timer, `_run_tool` |
+| | `sandbox.py` | `Sandbox`: spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` |
 | | `repl.py` | interactive REPL on `Sandbox` |
 
 Teammates' code (not ours): `src/mcp_server/` (servers, tools, `McpClient`),
@@ -62,8 +70,8 @@ tool-call round trip with a local `echo` tool.
 **Not yet:** MCP (no real tools), filesystem, network, memory limits, sandbox manual.
 
 ## Next
-1. **Item 12:** register the wrappers in the worker (hand-written tool list), fix E501,
-   re-run the end-to-end test; then item 13 (manual).
+1. **Item 12** leftovers (shared reserved-names constant), then **item 13** (manual
+   from `list[ToolSpec]`).
 2. **Item 9:** MCP probe script, see `scratch/INSTRUCTIONS.md`.
 3. Tell the team: `mcp_tools_mbpp.py` crashes without a transport argument (the subject
    runs it with none); who owns the MCP client; `read_file`'s `end_line = inf` default
