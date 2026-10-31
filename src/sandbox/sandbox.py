@@ -7,9 +7,10 @@ import signal
 import subprocess
 import time
 from types import TracebackType
-from typing import Literal, Callable
+from typing import Literal, Callable, Any
 from .errors import SandboxError
 from .models import SandboxConfig, ExecutionResult, Outcome
+from .namespace import validate_tool_names
 from .protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER
 )
@@ -20,6 +21,14 @@ from .constants import (
 )
 
 
+def _no_tool_backend(name: str, args: dict[str, Any]) -> str:
+    """
+    """
+
+    # null object: stands in when Sandbox gets no call_fn
+    raise SandboxError(f"no tool backend configured to run '{name}'")
+
+
 class Sandbox:
     """
     """
@@ -27,18 +36,28 @@ class Sandbox:
     def __init__(
             self,
             config: SandboxConfig,
-            tools: dict[str, Callable[..., str]] | None = None
+            call_fn: Callable[[str, dict[str, Any]], str] | None = None,
+            tools: list[dict[str, Any]] | None = None
     ) -> None:
         """
         """
 
         self._config = config
-        self._tools = dict(tools) if tools is not None else {}
+        if tools is not None and call_fn is None:
+            raise ValueError(
+                "Sandbox got tools but no call_fn: "
+                "the tools could never be run"
+            )
+        self._tools = tools if tools is not None else []
+        self._tool_names = {tool['name'] for tool in self._tools}
+        self._call_fn = call_fn if call_fn is not None else _no_tool_backend
+
         self._step = 1
         self._child: subprocess.Popen[str]
         self._channel: Channel
         self._timed_out = False
         self._pending_note = ""
+        validate_tool_names(self._tools, self._config)
         self._spawn_child()
 
     def _spawn_child(self) -> None:
@@ -174,13 +193,13 @@ class Sandbox:
         """
         """
 
-        if call.name not in self._tools:
+        if call.name not in self._tool_names:
             return ToolResult(
                 outcome=ToolOutcome.UNAVAILABLE,
                 id=call.id
                 )
         try:
-            result = self._tools[call.name](**call.args)
+            result = self._call_fn(call.name, call.args)
         except Exception as e:
             return ToolResult(
                 outcome=ToolOutcome.TOOL_ERROR,

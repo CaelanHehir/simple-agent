@@ -3,7 +3,6 @@
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
-from typing import Optional
 from .models import SandboxConfig
 from .errors import ConfigError
 
@@ -43,7 +42,7 @@ def format_validation_error(exc: ValidationError, path: str) -> str:
     return "\n".join([header] + lines)
 
 
-def load_sandbox_config(path: Optional[str]) -> SandboxConfig:
+def load_sandbox_config(path: str | None) -> SandboxConfig:
     """
     """
 

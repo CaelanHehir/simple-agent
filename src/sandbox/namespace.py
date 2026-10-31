@@ -2,19 +2,60 @@
 """
 
 import builtins
+import keyword
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any, Mapping, Sequence, Callable, Optional
+from typing import Any, Mapping, Sequence, Callable
 from types import ModuleType
 from .models import SandboxConfig
-from .errors import FinalAnswer
+from .errors import FinalAnswer, ConfigError
+
+
+def validate_tool_names(
+        tools: list[dict[str, Any]],
+        config: SandboxConfig
+) -> None:
+    """
+    """
+
+    seen: set[str] = set()
+    for tool in tools:
+        name: str = tool['name']
+        if not name.isidentifier():
+            raise ConfigError(
+                f"MCP tool {name!r} is not a valid Python identifier: "
+                "the code could not call it by name."
+            )
+        if name in keyword.kwlist:
+            raise ConfigError(
+                f"MCP tool {name!r} is a Python keyword: "
+                "the code could not call it by name."
+            )
+        if (
+            name in config.authorized_builtins
+            or name in ["final_answer", "__import__"]
+        ):
+            raise ConfigError(
+                f"MCP tool {name!r} clashes with a sandbox builtin "
+                "of the same name."
+            )
+        if name in seen:
+            raise ConfigError(
+                f"MCP tool {name!r} is listed more than once by the server."
+            )
+        if name.startswith("__"):
+            raise ConfigError(
+                f"MCP tool {name!r} starts with '__': names reserved "
+                "for Python internals are not allowed."
+            )
+        seen.add(name)
 
 
 def make_tool_fn(
-        call_fn: Callable[[str, dict[str, Any]], str],
-        tool_name: str,
-        schema: dict[str, Any],
-        description: Optional[str] = None
+    call_fn: Callable[[str, dict[str, Any]], str],
+    tool_name: str,
+    schema: dict[str, Any],
+    description: str | None = None
 ) -> Callable[..., str]:
     """
     """
@@ -36,18 +77,18 @@ def make_tool_fn(
             )
         bound = {key: value for key, value in zip(params, args)}
 
-        for keyword in kwargs:
-            if keyword not in params:
+        for kw in kwargs:
+            if kw not in params:
                 raise TypeError(
                     f"{tool_name}() got an unexpected keyword argument "
-                    f"'{keyword}'"
+                    f"'{kw}'"
                 )
-            if keyword in bound:
+            if kw in bound:
                 raise TypeError(
                     f"{tool_name}() got multiple values for argument "
-                    f"'{keyword}'"
+                    f"'{kw}'"
                 )
-            bound[keyword] = kwargs[keyword]
+            bound[kw] = kwargs[kw]
 
         missing: list[str] = []
         for param in required:
@@ -77,7 +118,9 @@ def make_tool_fn(
 
 
 def build_namespace(
-    config: SandboxConfig
+    config: SandboxConfig,
+    tools: list[dict[str, Any]],
+    call_fn: Callable[[str, dict[str, Any]], str]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     """
@@ -89,6 +132,15 @@ def build_namespace(
     namespace["__builtins__"] = {}
     for name in config.authorized_builtins:
         namespace["__builtins__"][name] = getattr(builtins, name)
+
+    for tool in tools:
+        tool_fn = make_tool_fn(
+            call_fn=call_fn,
+            tool_name=tool['name'],
+            schema=tool['inputSchema'],
+            description=tool.get('description', None)
+        )
+        namespace["__builtins__"][tool_fn.__name__] = tool_fn
 
     # import helper
     def check_auth_import(name: str) -> bool:
