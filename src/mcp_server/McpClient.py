@@ -182,7 +182,7 @@ async def main():
 
     print("\n--- TOOL CALLING TESTS ---\n")
     tool_name = "list_files"
-    tool_args = {"directory": "src/mcp_server", "pattern": "*.py"}
+    tool_args = {"directory": "src/mcp_server", "pattern": "*"}
     print(f"Calling {tool_name}...")
     try:
         output = await mcp_swebench.request_tool_call(tool_name, tool_args)
