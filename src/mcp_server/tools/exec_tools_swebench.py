@@ -34,8 +34,23 @@ def run_command(command: str, workdir: str | None = None) -> str:
     return result["stdout"]
 
 
+@truncate_output
 def run_tests() -> str:
-    pass
+    testbed = os.environ.get("TESTBED_PATH")
+    script = os.environ.get("EVAL_SCRIPT_PATH")
+    if not testbed or not script or not os.path.isfile(script):
+        return ("ERROR: no eval script configured (EVAL_SCRIPT_PATH missing "
+                "or not a file).")
+    try:
+        result = execute(["bash", script], testbed, TOOL_TIMEOUT)
+    except McpError as e:
+        raise McpToolError from e
+    if result["timed_out"]:
+        raise McpToolError("run_tests()", F"Timed out after {TOOL_TIMEOUT}s")
+
+    if result["return_code"] != 0:
+        return result["stderr"]
+    return result["stdout"]
 
 
 def get_patch() -> str:
