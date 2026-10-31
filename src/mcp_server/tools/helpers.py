@@ -33,21 +33,37 @@ def truncate_output(func: Callable) -> Callable:
 
 def execute(command: str | Sequence[str], workdir: str | None = None,
             timeout: float | None = None) -> dict[str, Any]:
-    """ Runs a command safely in the specified directory. """
+    """ Runs a command safely in the specified directory.
+
+    Args:
+        command: The command to execute
+        workdir: The location from which to execute the command
+        timeout: The maximum time to wait for the output
+
+    Returns:
+        Returns a dictionary containing the output and other useful info.
+            stdout: subprocess stdout output
+            stderr: subprocess stderr output
+            return_code: the subprocess return code
+            time_out: boolean
+
+    Raises:
+        McpToolError, if the command timed out or caused an error.
+    """
     if workdir is None:
         workdir = os.environ.get("TESTBED_PATH", ".")
 
     if isinstance(command, str):
-        argv = shlex.split(command)
+        args = shlex.split(command)
     else:
-        argv = list(command)
+        args = list(command)
 
-    if not argv:
+    if not args:
         raise McpError("Empty command")
 
     try:
         proc = subprocess.Popen(
-            argv, cwd=workdir, shell=False, stdin=subprocess.DEVNULL,
+            args, cwd=workdir, shell=False, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             encoding="utf-8", errors="replace", start_new_session=True)
     except Exception as e:
