@@ -7,6 +7,7 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import Any, Mapping, Sequence, Callable
 from types import ModuleType
+from .constants import RESERVED_BUILTIN_NAMES
 from .models import SandboxConfig, ToolSpec
 from .errors import FinalAnswer, ConfigError
 
@@ -33,7 +34,7 @@ def validate_tool_names(
             )
         if (
             name in config.authorized_builtins
-            or name in ["final_answer", "__import__"]
+            or name in RESERVED_BUILTIN_NAMES
         ):
             raise ConfigError(
                 f"MCP tool {name!r} clashes with a sandbox builtin "
@@ -127,6 +128,7 @@ def build_namespace(
 
     namespace: dict[str, Any] = {}
     answer_storage: dict[str, Any] = {"answer": None}
+    added_builtins: dict[str, Any] = {}
 
     # build builtins
     namespace["__builtins__"] = {}
@@ -213,7 +215,7 @@ def build_namespace(
 
         return module
 
-    namespace["__builtins__"]["__import__"] = safe_import
+    added_builtins["__import__"] = safe_import
 
     def final_answer(answer: str) -> None:
         """"""
@@ -226,6 +228,17 @@ def build_namespace(
         answer_storage["answer"] = answer
         raise FinalAnswer(answer)
 
-    namespace["__builtins__"]["final_answer"] = final_answer
+    added_builtins["final_answer"] = final_answer
+
+    if set(added_builtins.keys()) != RESERVED_BUILTIN_NAMES:
+        raise ValueError(
+            "build_namespace and RESERVED_BUILTIN_NAMES disagree: "
+            "installed but not reserved: "
+            f"{sorted(added_builtins.keys() - RESERVED_BUILTIN_NAMES)}, "
+            "reserved but not installed: "
+            f"{sorted(RESERVED_BUILTIN_NAMES - added_builtins.keys())}"
+        )
+
+    namespace["__builtins__"].update(added_builtins)
 
     return namespace, answer_storage

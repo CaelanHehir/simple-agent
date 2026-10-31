@@ -19,3 +19,5 @@ PROTOCOL_ERROR_EXIT_CODE = 70
 # TOOLS
 # a failed tool call returns a string starting with this, it never raises
 TOOL_ERROR_PREFIX = "[TOOL ERROR] "
+# names build_namespace installs itself: no MCP tool may take them
+RESERVED_BUILTIN_NAMES = frozenset({"final_answer", "__import__"})

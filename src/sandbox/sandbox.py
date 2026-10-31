@@ -14,7 +14,8 @@ from .models import (
 )
 from .namespace import validate_tool_names
 from .protocol import (
-    Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER
+    Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER,
+    READY_ADAPTER
 )
 from .channel import Channel
 from .constants import (
@@ -27,7 +28,6 @@ def _no_tool_backend(name: str, args: dict[str, Any]) -> str:
     """
     """
 
-    # null object: stands in when Sandbox gets no call_fn
     raise SandboxError(f"no tool backend configured to run '{name}'")
 
 
@@ -66,18 +66,23 @@ class Sandbox:
         """
         """
 
-        self._child = subprocess.Popen(
-            args=[
-                sys.executable, "-X", "utf8", "-m",
-                "src.sandbox.child", self._config.model_dump_json(),
-                ToolSpecs(tools=self._tools).model_dump_json()
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            encoding="utf-8",
-            env={},
-            start_new_session=True
-        )
+        try:
+            self._child = subprocess.Popen(
+                args=[
+                    sys.executable, "-X", "utf8", "-m",
+                    "src.sandbox.child", self._config.model_dump_json(),
+                    ToolSpecs(tools=self._tools).model_dump_json()
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                encoding="utf-8",
+                env={},
+                start_new_session=True
+            )
+        except OSError as e:
+            raise SandboxError(
+                f"Cannot start the sandbox child process: {e}"
+            ) from e
         if self._child.stdout is not None and self._child.stdin is not None:
             self._channel = Channel(self._child.stdout, self._child.stdin)
         else:
@@ -86,6 +91,18 @@ class Sandbox:
             raise SandboxError(
                 "Child process started without stdin/stdout "
                 f"pipes (pid {self._child.pid}): cannot open the channel"
+            )
+
+        # handshake: EOF = died before reporting (traceback on stderr)
+        ready = self._channel.receive(READY_ADAPTER)
+        if ready is None or ready.error is not None:
+            # don't trust a failed child to exit by itself
+            code, _ = self._close_child()
+            detail = (
+                f":\n{ready.error}" if ready is not None else "; see stderr"
+            )
+            raise SandboxError(
+                f"Sandbox child failed to start (exit code {code}){detail}"
             )
 
     def _close_child(self) -> tuple[int, bool]:

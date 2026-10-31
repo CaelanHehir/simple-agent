@@ -47,6 +47,15 @@ class ToolResult(SandboxModel):
     id: int
 
 
+class Ready(SandboxModel):
+    """
+    """
+
+    # first message of every child: None = started, text = why it failed
+    type: Literal["ready"] = "ready"
+    error: Utf8Str | None = None
+
+
 ParentIncoming = Annotated[
     Union[ToolCall, ExecutionResult],
     Field(discriminator="type")
@@ -56,3 +65,4 @@ PARENT_INCOMING_ADAPTER: TypeAdapter[ParentIncoming] = TypeAdapter(
     )
 CODE_ADAPTER: TypeAdapter[Code] = TypeAdapter(Code)
 TOOL_RESULT_ADAPTER: TypeAdapter[ToolResult] = TypeAdapter(ToolResult)
+READY_ADAPTER: TypeAdapter[Ready] = TypeAdapter(Ready)

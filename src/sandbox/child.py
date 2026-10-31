@@ -3,9 +3,10 @@
 
 import signal
 import sys
+import traceback
 from .models import SandboxConfig, ToolSpecs
 from .channel import Channel
-from .protocol import Code, CODE_ADAPTER
+from .protocol import Code, Ready, CODE_ADAPTER
 from .worker import SandboxWorker
 
 
@@ -13,14 +14,19 @@ def main() -> None:
     """
     """
 
-    # setup
+    # setup: the parent waits for Ready before sending any code
     channel = Channel(sys.stdin, sys.stdout)
-    config = SandboxConfig.model_validate_json(sys.argv[1])
-    tools = ToolSpecs.model_validate_json(sys.argv[2]).tools
-    worker = SandboxWorker(config, tools, channel)
-    signal.signal(signal.SIGALRM, worker.sigalrm_handler)
-    signal.signal(signal.SIGINT, worker.sigint_handler)
-    signal.signal(signal.SIGTERM, worker.sigterm_handler)
+    try:
+        config = SandboxConfig.model_validate_json(sys.argv[1])
+        tools = ToolSpecs.model_validate_json(sys.argv[2]).tools
+        worker = SandboxWorker(config, tools, channel)
+        signal.signal(signal.SIGALRM, worker.sigalrm_handler)
+        signal.signal(signal.SIGINT, worker.sigint_handler)
+        signal.signal(signal.SIGTERM, worker.sigterm_handler)
+    except Exception:
+        channel.send(Ready(error=traceback.format_exc()))
+        sys.exit(1)
+    channel.send(Ready())
 
     # main worker loop
     while True:
