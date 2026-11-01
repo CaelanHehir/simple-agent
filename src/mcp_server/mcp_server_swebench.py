@@ -1,10 +1,10 @@
 import sys
 import asyncio
-from mcp.server import MCPServer
 from src.errors import McpError
-from src.mcp_server.tools import exec_tools_swebench, file_tools, code_tools
+from mcp.server import MCPServer
 from src.mcp_server.prompts import swebench_prompts
 from src.mcp_server.resources import example_resource
+from src.mcp_server.tools import exec_tools_swebench, file_tools, code_tools
 
 
 def server_setup() -> MCPServer:

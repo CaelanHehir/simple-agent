@@ -1,9 +1,10 @@
 import os
+import shlex
 import signal
 import subprocess
 from functools import wraps
 from multiprocessing.connection import Connection
-from typing import Callable
+from typing import Any, Callable, Sequence
 from src.errors import McpError
 from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
 
@@ -30,15 +31,39 @@ def truncate_output(func: Callable) -> Callable:
     return truncation
 
 
-def execute(command: str, workdir: str | None = None,
-            timeout: float | None = None) -> dict[str, str]:
-    """ Runs a command safely in the specified directory. """
+def execute(command: str | Sequence[str], workdir: str | None = None,
+            timeout: float | None = None) -> dict[str, Any]:
+    """ Runs a command safely in the specified directory.
+
+    Args:
+        command: The command to execute
+        workdir: The location from which to execute the command
+        timeout: The maximum time to wait for the output
+
+    Returns:
+        Returns a dictionary containing the output and other useful info.
+            stdout: subprocess stdout output
+            stderr: subprocess stderr output
+            return_code: the subprocess return code
+            time_out: boolean
+
+    Raises:
+        McpToolError, if the command timed out or caused an error.
+    """
     if workdir is None:
         workdir = os.environ.get("TESTBED_PATH", ".")
 
+    if isinstance(command, str):
+        args = shlex.split(command)
+    else:
+        args = list(command)
+
+    if not args:
+        raise McpError("Empty command")
+
     try:
         proc = subprocess.Popen(
-            command, cwd=workdir, shell=True, stdin=subprocess.DEVNULL,
+            args, cwd=workdir, shell=False, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             encoding="utf-8", errors="replace", start_new_session=True)
     except Exception as e:
