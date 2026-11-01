@@ -5,11 +5,12 @@ from contextlib import AsyncExitStack
 from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import MCPError
 from exceptiongroup import BaseExceptionGroup
-from src.errors import McpError, McpClientError
 from httpx2 import TransportError, UnsupportedProtocol
 from mcp import Tool, ClientSession, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from typing import Any, Callable, Literal, ParamSpec, TypeVar, Awaitable
+from src.errors import McpError, McpClientError
+from src.constants import HTTP_CONNECT_TIMEOUT
 
 
 P = ParamSpec("P")
@@ -44,8 +45,6 @@ def safe_connection(func: CALLABLE) -> CALLABLE:
 
 
 class McpClient:
-    _HTTP_CONNECT_TIMEOUT = 3.0
-
     def __init__(self, server_type: Literal["mbpp", "swebench"],
                  transport_type: Literal["stdio", "streamable-http"],
                  argument: str) -> None:
@@ -87,13 +86,13 @@ class McpClient:
                 context = streamable_http_client(self.http_url)
                 read, write = await asyncio.wait_for(
                     stack.enter_async_context(context),
-                    timeout=self._HTTP_CONNECT_TIMEOUT)
+                    timeout=HTTP_CONNECT_TIMEOUT)
 
             session_instance = ClientSession(read, write)
             session = await stack.enter_async_context(session_instance)
             if self.transport_type == "streamable-http":
                 await asyncio.wait_for(session.initialize(),
-                                       timeout=self._HTTP_CONNECT_TIMEOUT)
+                                       timeout=HTTP_CONNECT_TIMEOUT)
             else:
                 await session.initialize()
         except BaseException:
