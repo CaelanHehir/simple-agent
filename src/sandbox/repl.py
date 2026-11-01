@@ -4,8 +4,9 @@
 import traceback
 import codeop
 import sys
-from .models import SandboxConfig, ExecutionResult
-from .sandbox import Sandbox
+from typing import Callable
+from src.sandbox.models import SandboxConfig, ExecutionResult, ToolSpec
+from src.sandbox.sandbox import Sandbox
 
 
 def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
@@ -25,14 +26,15 @@ def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
     print("".join(to_print))
 
 
-def repl_interface(config: SandboxConfig) -> None:
+def repl_interface(config: SandboxConfig, call_fn: Callable | None = None,
+                   tools: list[ToolSpec] | None = None) -> None:
     """
     """
 
     buffer: list[str] = []
 
     # the code runs in a child process, like the agent's
-    with Sandbox(config) as sandbox:
+    with Sandbox(config, call_fn, tools) as sandbox:
         try:
             while True:
                 try:
