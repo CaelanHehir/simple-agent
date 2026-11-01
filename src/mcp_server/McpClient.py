@@ -8,17 +8,29 @@ from exceptiongroup import BaseExceptionGroup
 from httpx2 import TransportError, UnsupportedProtocol
 from mcp import Tool, ClientSession, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
-from typing import Any, Callable, Literal, ParamSpec, TypeVar, Awaitable
-from src.errors import McpError, McpClientError
+from typing import (Any, Callable, Literal, ParamSpec, TypeVar, Awaitable,
+                    Concatenate)
 from src.constants import HTTP_CONNECT_TIMEOUT
+from src.errors import McpError, McpClientError
+from src.sandbox.models import ToolSpec
 
 
+T = TypeVar("T")
 P = ParamSpec("P")
 R = TypeVar("R")
-CALLABLE = Callable[P, Awaitable[R]]
+AsyncMethod = Callable[Concatenate[T, P], Awaitable[R]]
 
 
-def safe_connection(func: CALLABLE) -> CALLABLE:
+def get_tool_specs(mcp_tools: list[Tool]) -> list[ToolSpec]:
+    spec_list: list[ToolSpec] = []
+    for tool in mcp_tools:
+        tool_spec = ToolSpec(name=tool.name, description=tool.description,
+                             input_schema=tool.input_schema)
+        spec_list.append(tool_spec)
+    return spec_list
+
+
+def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
     """ Used to catch possible errors when connecting to the MCP server """
     @wraps(func)
     async def safe_connect(*args: P.args, **kwargs: P.kwargs) -> R:
