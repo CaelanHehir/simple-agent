@@ -9,12 +9,13 @@ import sys
 from contextlib import redirect_stdout
 from typing import Literal, Any
 from types import FrameType
-from .channel import Channel
-from .errors import FinalAnswer, ExecutionTimeout, ExecutionInterrupted
-from .models import SandboxConfig, ExecutionResult, Outcome, ToolSpec
-from .protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
-from .namespace import build_namespace
-from .constants import PROTOCOL_ERROR_EXIT_CODE, TOOL_ERROR_PREFIX
+from src.sandbox.channel import Channel
+from src.errors import FinalAnswer, ExecutionTimeout, ExecutionInterrupted
+from src.sandbox.models import (SandboxConfig, ExecutionResult, Outcome,
+                                ToolSpec)
+from src.sandbox.protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
+from src.sandbox.namespace import build_namespace
+from src.constants import PROTOCOL_ERROR_EXIT_CODE, TOOL_ERROR_PREFIX
 
 
 class SandboxWorker:

@@ -4,7 +4,7 @@
 from pydantic import TypeAdapter, Field
 from typing import Literal, Any, Annotated, Union
 from enum import Enum
-from .models import SandboxModel, ExecutionResult, Utf8Str
+from src.sandbox.models import SandboxModel, ExecutionResult, Utf8Str
 
 
 class Code(SandboxModel):

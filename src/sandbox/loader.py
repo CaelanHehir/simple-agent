@@ -3,8 +3,8 @@
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
-from .models import SandboxConfig
-from .errors import ConfigError
+from src.sandbox.models import SandboxConfig
+from src.errors import ConfigError
 
 
 def _format_loc(loc: tuple[str | int, ...]) -> str:

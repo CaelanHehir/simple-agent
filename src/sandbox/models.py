@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import (
     AfterValidator, BaseModel, ConfigDict, Field, field_validator
 )
-from .constants import (
+from src.constants import (
     MAX_EXECUTION_TIME_SECONDS, DEFAULT_EXECUTION_TIME_SECONDS,
     MIN_EXECUTION_TIME_SECONDS, MAX_MEMORY_MB, DEFAULT_MEMORY_MB,
     MIN_MEMORY_MB

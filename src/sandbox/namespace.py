@@ -7,9 +7,9 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import Any, Mapping, Sequence, Callable
 from types import ModuleType
-from .constants import RESERVED_BUILTIN_NAMES
-from .models import SandboxConfig, ToolSpec
-from .errors import FinalAnswer, ConfigError
+from src.constants import RESERVED_BUILTIN_NAMES
+from src.sandbox.models import SandboxConfig, ToolSpec
+from src.errors import FinalAnswer, ConfigError
 
 
 def validate_tool_names(

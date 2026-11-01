@@ -3,7 +3,7 @@
 
 from pydantic import TypeAdapter
 from typing import IO, TypeVar
-from .models import SandboxModel
+from src.sandbox.models import SandboxModel
 
 
 T = TypeVar("T")

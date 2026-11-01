@@ -4,10 +4,10 @@
 import signal
 import sys
 import traceback
-from .models import SandboxConfig, ToolSpecs
-from .channel import Channel
-from .protocol import Code, Ready, CODE_ADAPTER
-from .worker import SandboxWorker
+from src.sandbox.models import SandboxConfig, ToolSpecs
+from src.sandbox.channel import Channel
+from src.sandbox.protocol import Code, Ready, CODE_ADAPTER
+from src.sandbox.worker import SandboxWorker
 
 
 def main() -> None:

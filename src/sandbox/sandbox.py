@@ -8,8 +8,8 @@ import subprocess
 import time
 from types import TracebackType
 from typing import Literal, Callable, Any
-from .errors import SandboxError
-from .models import (
+from src.errors import SandboxError
+from src.sandbox.models import (
     SandboxConfig, ExecutionResult, Outcome, ToolSpec, ToolSpecs
 )
 from .namespace import validate_tool_names
@@ -18,7 +18,7 @@ from .protocol import (
     READY_ADAPTER
 )
 from .channel import Channel
-from .constants import (
+from src.constants import (
     CHILD_CLOSE_TIMEOUT_SECONDS, HARD_TIMEOUT_GRACE_SECONDS,
     SIGTERM_GRACE_SECONDS
 )
