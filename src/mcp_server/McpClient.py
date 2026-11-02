@@ -48,8 +48,7 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
             if "Attempted to exit cancel scope in a different task" in str(e):
                 raise McpClientError(error_text) from e
             raise
-        except (OSError, TransportError, UnsupportedProtocol,
-                MCPError, AttributeError) as e:
+        except (OSError, TransportError, UnsupportedProtocol, MCPError) as e:
             raise McpClientError(error_text) from e
     return safe_connect
 
@@ -160,7 +159,8 @@ class McpClient:
 
 async def main():
     swebench_server_args = ["python", "-m",
-                            "src.mcp_server.mcp_server_swebench"]
+                            "src.mcp_server.mcp_server_swebench",
+                            "stdio"]
     # mbpp_server = "src.mcp_server.mcp_server_mbpp"
     # http_server = "http://127.0.0.1:8000/mcp"
 
