@@ -9,6 +9,9 @@ from src.sandbox.models import SandboxConfig
 from src.sandbox.args import build_arg_parser
 from src.sandbox.loader import load_sandbox_config
 
+from src.mcp_server.McpClient import McpClient
+from src.errors import McpError
+
 
 def main() -> None:
     """
@@ -29,8 +32,18 @@ def main() -> None:
     print("\n======== DEBUG ========\n")
     print("CLI args:")
     print("--> " + str(args), end="\n\n")
+
+    print("McpClient:")
+    try:
+        _ = McpClient(args.mcp_stdio or args.mcp_server)
+        print("Client successfully initialized\n")
+    except McpError:
+        print("Could not create an McpClient instance with the provided "
+              "arguments.\n")
+
     print("SandboxConfig:")
     print(config)
+
     print("\n=======================\n")
 
     # launch the sandbox
