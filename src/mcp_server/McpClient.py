@@ -49,7 +49,7 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
                 raise McpClientError(error_text) from e
             raise
         except (OSError, TransportError, UnsupportedProtocol,
-                MCPError) as e:
+                MCPError, AttributeError) as e:
             raise McpClientError(error_text) from e
     return safe_connect
 
