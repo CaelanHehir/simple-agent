@@ -39,7 +39,7 @@ class ToolError(Exception):
     """
     """
 
-    pass
+    __module__ = "builtins"
 
 
 class ExecutionTimeout(BaseException):

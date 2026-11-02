@@ -9,7 +9,7 @@ from typing import Any, Mapping, Sequence, Callable
 from types import ModuleType
 from src.constants import RESERVED_BUILTIN_NAMES
 from src.sandbox.models import SandboxConfig, ToolSpec
-from src.errors import FinalAnswer, ConfigError
+from src.errors import FinalAnswer, ConfigError, ToolError
 
 
 def validate_tool_names(
@@ -229,6 +229,7 @@ def build_namespace(
         raise FinalAnswer(answer)
 
     added_builtins["final_answer"] = final_answer
+    added_builtins["ToolError"] = ToolError
 
     if set(added_builtins.keys()) != RESERVED_BUILTIN_NAMES:
         raise ValueError(

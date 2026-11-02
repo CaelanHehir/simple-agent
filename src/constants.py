@@ -25,4 +25,4 @@ SIGTERM_GRACE_SECONDS = 0.5
 PROTOCOL_ERROR_EXIT_CODE = 70
 
 # names build_namespace installs itself: no MCP tool may take them
-RESERVED_BUILTIN_NAMES = frozenset({"final_answer", "__import__"})
+RESERVED_BUILTIN_NAMES = frozenset({"final_answer", "__import__", "ToolError"})
