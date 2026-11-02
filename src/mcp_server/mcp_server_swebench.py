@@ -33,7 +33,7 @@ def server_setup() -> MCPServer:
     return mcp
 
 
-def run_server(mcp: MCPServer, transport_type: str) -> None:
+def run_server(mcp: MCPServer, transport_type: str = "stdio") -> None:
     """ Runs an MCP server using the specified transport type.
 
     Args:
@@ -59,13 +59,12 @@ def run_server(mcp: MCPServer, transport_type: str) -> None:
 def main() -> None:
     args = sys.argv
 
-    if len(args) < 2:
-        raise McpError("No transport type provided. "
-                       "Expected: 'stdio' or 'streamable-http'.")
+    if len(args) > 1:
+        transport_type = args[1].lower().strip()
+    else:
+        transport_type = "stdio"
 
-    transport_type = args[1].lower().strip()
     mcp = server_setup()
-
     run_server(mcp, transport_type)
 
 
