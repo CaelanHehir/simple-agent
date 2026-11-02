@@ -8,9 +8,8 @@ from src.sandbox.repl import repl_interface
 from src.sandbox.models import SandboxConfig
 from src.sandbox.args import build_arg_parser
 from src.sandbox.loader import load_sandbox_config
-
-from src.mcp_server.McpClient import McpClient
-from src.errors import McpError
+from src.sandbox.mcp_layer import McpLayer
+from src.errors import McpClientError
 
 
 def main() -> None:
@@ -33,13 +32,13 @@ def main() -> None:
     print("CLI args:")
     print("--> " + str(args), end="\n\n")
 
-    print("McpClient:")
-    try:
-        _ = McpClient(args.mcp_stdio or args.mcp_server)
-        print("Client successfully initialized\n")
-    except McpError:
-        print("Could not create an McpClient instance with the provided "
-              "arguments.\n")
+    # print("McpClient:")
+    # try:
+    #     _ = McpClient(args.mcp_stdio or args.mcp_server)
+    #     print("Client successfully initialized\n")
+    # except McpError:
+    #     print("Could not create an McpClient instance with the provided "
+    #           "arguments.\n")
 
     print("SandboxConfig:")
     print(config)
@@ -47,8 +46,25 @@ def main() -> None:
     print("\n=======================\n")
 
     # launch the sandbox
-    if args.mcp_stdio is None and args.mcp_server is None:
-        repl_interface(config)
+    has_mcp: bool = False
+    if args.mcp_stdio is not None or args.mcp_server is not None:
+        has_mcp = True
+        server_args = args.mcp_stdio or args.mcp_server
+        try:
+            layer = McpLayer(server_args)
+        except McpClientError as e:
+            print(f"\n[MCPERROR] {e}\n", file=sys.stderr)
+            sys.exit(1)
+
+    if has_mcp:
+        with layer as mcp_layer:
+            repl_interface(
+                config=config,
+                call_fn=mcp_layer.call,
+                tools=mcp_layer.tools
+            )
+    else:
+        repl_interface(config=config)
 
 
 if __name__ == "__main__":

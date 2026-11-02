@@ -3,6 +3,9 @@ TOOL_TIMEOUT = 5
 HTTP_CONNECT_TIMEOUT = 3.0
 MAX_FUNCTION_OUTPUT_LENGTH = 10000
 
+# TOOL CONFIG
+TOOL_CALL_TIMEOUT = 10  # must be strictly > TOOL_TIMEOUT
+
 # SANDBOX CONFIG
 MIN_EXECUTION_TIME_SECONDS = 3
 DEFAULT_EXECUTION_TIME_SECONDS = 30
@@ -21,8 +24,5 @@ SIGTERM_GRACE_SECONDS = 0.5
 # child exit code when the protocol is out of sync (EX_SOFTWARE, sysexits.h)
 PROTOCOL_ERROR_EXIT_CODE = 70
 
-# TOOLS
-# a failed tool call returns a string starting with this, it never raises
-TOOL_ERROR_PREFIX = "[TOOL ERROR] "
 # names build_namespace installs itself: no MCP tool may take them
 RESERVED_BUILTIN_NAMES = frozenset({"final_answer", "__import__"})

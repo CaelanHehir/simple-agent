@@ -223,7 +223,7 @@ class Sandbox:
         except Exception as e:
             return ToolResult(
                 outcome=ToolOutcome.TOOL_ERROR,
-                content=f"{type(e).__name__}: {e}",
+                content=str(e),
                 id=call.id
             )
 

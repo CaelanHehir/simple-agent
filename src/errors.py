@@ -35,6 +35,13 @@ class SandboxError(Exception):
     pass
 
 
+class ToolError(Exception):
+    """
+    """
+
+    pass
+
+
 class ExecutionTimeout(BaseException):
     """Raised when sandbox execution exceeds the configured limit."""
     pass

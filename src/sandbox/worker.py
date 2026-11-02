@@ -10,12 +10,17 @@ from contextlib import redirect_stdout
 from typing import Literal, Any
 from types import FrameType
 from src.sandbox.channel import Channel
-from src.errors import FinalAnswer, ExecutionTimeout, ExecutionInterrupted
-from src.sandbox.models import (SandboxConfig, ExecutionResult, Outcome,
-                                ToolSpec)
+from src.errors import (
+    FinalAnswer, ExecutionTimeout, ExecutionInterrupted,
+    ToolError
+)
+from src.sandbox.models import (
+    SandboxConfig, ExecutionResult, Outcome,
+    ToolSpec
+)
 from src.sandbox.protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
 from src.sandbox.namespace import build_namespace
-from src.constants import PROTOCOL_ERROR_EXIT_CODE, TOOL_ERROR_PREFIX
+from src.constants import PROTOCOL_ERROR_EXIT_CODE
 
 
 class SandboxWorker:
@@ -151,12 +156,12 @@ class SandboxWorker:
             case ToolOutcome.SUCCESS:
                 return result.content
             case ToolOutcome.TOOL_ERROR:
-                return TOOL_ERROR_PREFIX + result.content
-            case ToolOutcome.UNAVAILABLE:
-                return (
-                    f"{TOOL_ERROR_PREFIX}Tool '{name}' is not available "
-                    "right now."
+                # the parent may send "" (an exception with no message)
+                raise ToolError(
+                    result.content or f"tool '{name}' failed without a message"
                 )
+            case ToolOutcome.UNAVAILABLE:
+                raise ToolError(f"tool '{name}' is not available")
 
     def execute(
             self,
