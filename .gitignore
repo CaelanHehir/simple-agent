@@ -12,3 +12,14 @@ __pycache__
 # Documents
 TODO.md
 subject.pdf
+agent_smith.pdf
+
+# Mac
+.DS_Store
+
+# test files
+test.*
+tests/
+src/sandbox/test.py
+moulinette/
+*.excalidraw
