@@ -275,16 +275,26 @@ In order:
   never knows about MCP.
 - The MCP layer adapts `CallToolResult` to that contract: text blocks joined, `is_error`
   → **raise** → `TOOL_ERROR` via `_run_tool`.
-- **In the child:** errors come back as a **string** with `TOOL_ERROR_PREFIX =
-  "[TOOL ERROR] "`, not an exception. The wrapper writes the `UNAVAILABLE` message (it
-  knows its name).
+- **In the child, a failed tool call raises `ToolError`** (2026-11-02, item 18; replaces
+  the earlier error strings): `_call_tool` raises instead of returning, so the error
+  lands in the LLM's code **at the call line**. `ToolError(Exception)` is a sandbox
+  builtin (reserved name), one class shared by the worker and `build_namespace`. Why: a
+  code agent; the LLM sees it even without printing (`RUNTIME_ERROR` + `llm_feedback`), a
+  traceback at the right line instead of a confusing failure later, Python's own
+  convention, and `try/except ToolError` still lets it continue. Not a `BaseException`:
+  it's a normal error the LLM may catch, and the worker's `except Exception` must turn it
+  into `RUNTIME_ERROR` (`BaseException` = control flow only). A tool that *runs* but
+  reports a bad result (`run_tests` with failing tests) is not an error: no raise.
+  Rejected: `"[TOOL ERROR] ..."` strings (invisible unless printed; the error string
+  flows on as data; only `startswith` can detect it; a JSON-tool-calling convention
+  where the string *is* the observation, which doesn't apply to code).
 - **Wrapper = a Python function over named args** (item 11): `(*args, **kwargs)`, bound
   with the schema's `properties` order (every param is positional-or-keyword: JSON
   Schema has no positional-only / keyword-only); `required` only for the missing check,
   done last on `bound`. Bad call → `TypeError` with **Python's exact wording** (the LLM
   knows it), names only, never values (a whole `code` string would eat the token
   budget). No type checks (a Python function doesn't either; the server's error comes
-  back as `[TOOL ERROR]`); defaults not filled (left out, the server applies them). The
+  back as a `ToolError`); defaults not filled (left out, the server applies them). The
   tool name is data (schema `name`), never introspected (`co_name` = `_run_tests`).
 - **Factory in `namespace.py`** (item 12): `make_tool_fn(call_fn, tool_name, schema,
   description)`; `call_fn` = the worker's `_call_tool` (no `self`, testable alone).
@@ -327,10 +337,32 @@ In order:
   usable in the team's tests. `McpLayer` = the bridge: background thread + loop, `Tool`
   → `ToolSpec`, `CallToolResult` → `str` (raise on `is_error`), blocking `call` for
   `Sandbox`'s thread.
+- **Bridge = anyio blocking portal** (2026-11-02, option B of the `mcp_layer.py` guide):
+  `start_blocking_portal()` = loop in a thread; the client's lifetime goes through
+  `portal.wrap_async_context_manager(client)` (enter and exit in **one** task), one-shot
+  calls (`discover_tools`, `call_tool`) through `portal.call(fn, *args)` (a new task
+  each, fine: they open nothing). Why: anyio already ships with the SDK, and it solves the
+  same-task rule, startup errors and shutdown for us. Rejected: hand-made thread + loop +
+  long-running coroutine (option A: loop handoff, ready signal, error passing, stop
+  event, all by hand). Tested: stdio, list tools, close, no leftover server process.
+  Layer calls `get_session().call_tool()` itself (full `CallToolResult`, `is_error`
+  handled in the layer); `McpClient` unchanged.
 - **The MCP layer is separate from `Sandbox`** (2026-10-31): it connects, runs
   `list_tools()` once and hands `Sandbox` the tool specs and one call
   function. Why: keeps "`_run_tool` never knows about MCP", fake tools in tests, the
-  connection outlives child respawns, the orchestrator reads the same list for the manual.
+  connection outlives child respawns.
+- **`Sandbox` builds the manual** (2026-11-02) and hands it to the orchestrator. Why:
+  it alone knows the tools **and** its own rules (`final_answer`, allowed imports,
+  directories, limits); subject §V.2 puts the manual in the sandbox. The orchestrator
+  never reads the tool list. Rejected: the orchestrator building it from the layer's list.
+  **Built once at startup**: it depends only on config + specs, which a respawn reuses
+  unchanged. Rejected: rebuilding on every request.
+- **Callers never mutate `config` / `tools` after `Sandbox(...)`** (2026-11-02): a
+  contract (stated in the `__init__` docstring), not enforced. `Sandbox` keeps the
+  caller's objects (aliases); the manual, `_tool_names` and every respawn's argv rely on
+  them staying unchanged. Why: the only callers (REPL, orchestrator) build them once and
+  never touch them again. Rejected: `frozen=True` + tuple fields (shallow anyway), deep
+  copies, JSON snapshots in `__init__` (guarding against a caller that doesn't exist).
   Caller opens it before and closes it after `Sandbox` (nested `with`). Rejected:
   `Sandbox.__init__` calling `list_tools()` itself (every test needs a server).
 - **Tool names checked in the parent, at startup** (`validate_tool_names`), before the

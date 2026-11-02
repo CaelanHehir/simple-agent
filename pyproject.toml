@@ -14,6 +14,7 @@ dependencies = [
     "pydantic",
     "python-dotenv",
     "jedi",
+    "anyio>=4.15.1",
 ]
 
 [project.scripts]

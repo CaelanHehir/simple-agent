@@ -316,6 +316,9 @@ design choices (those are in `DECISIONS.md`).
 - `asyncio.Queue` is not thread-safe: feed it from another thread with
   `loop.call_soon_threadsafe`; `asyncio.run_coroutine_threadsafe` submits work to a loop
   running in another thread.
+- `CallToolResult` from the team's server (probed): a `list[str]` return → one
+  `TextContent` per item; `None` → empty `content`; a tool that raises → `is_error=True`
+  + one generic text "Error executing tool X" (cause hidden by the server).
 - **MCP SDK 2.x** (2.3.0), not 1.x: `MCPServer` (not `FastMCP`), snake_case fields
   (`Tool.input_schema`, `CallToolResult.is_error` / `.content` / `.structured_content`),
   `streamable_http_client`. Unchanged: `StdioServerParameters`, `stdio_client`,

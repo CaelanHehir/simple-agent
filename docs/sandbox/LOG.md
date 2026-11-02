@@ -44,6 +44,14 @@ Where the sandbox stands and what's next. Start here.
   tested end to end through a real `Sandbox`. `RESERVED_BUILTIN_NAMES` (constant by
   Claude, check by hand); startup handshake `Ready` and `Popen`'s `OSError` →
   `SandboxError` (by Claude). Team items gathered in Next.
+- **2026-11-02**: async `Sandbox` reconsidered, option A kept (bridge in `McpLayer`).
+  Read chehir's new `McpClient` (long-lived session); HTTP `close()` bug reproduced.
+  Sandbox constants and errors now live in `src/constants.py` / `src/errors.py`.
+  Manual: built by `Sandbox`, once. Callers-don't-mutate contract. `McpLayer` guide
+  written (by Claude), then the layer written by hand (anyio portal + `ExitStack`,
+  `call` → `str` or `ToolError`; the two `call` messages by Claude). `__main__` wired:
+  `run_tests` called from the REPL through the MBPP server over stdio, end to end.
+  Decided: tool errors raise `ToolError` in the LLM's code (item 18).
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -55,21 +63,22 @@ installed package, entry point `src.sandbox.__main__:main`, child run as
 | Shared | `models.py` | `SandboxConfig`, `ToolSpec`, `ToolSpecs`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
 | | `protocol.py` | `Code`, `ToolCall`, `ToolResult` + `TypeAdapter` constants |
 | | `channel.py` | `Channel`: one JSON line per message, `receive(adapter)` |
-| | `errors.py`, `constants.py` | exceptions; bounds, grace periods, exit codes |
+| | `../errors.py`, `../constants.py` | exceptions; bounds, grace periods, exit codes (shared files) |
 | Child | `child.py` | entry point: config from argv, signal handlers, main loop |
 | | `worker.py` | `SandboxWorker`: `execute()`, tracebacks, timers, tool proxies |
 | | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer`, tool wrappers (`make_tool_fn`); `validate_tool_names` (called by the parent) |
 | Parent | `__main__.py`, `args.py`, `loader.py` | CLI, config loading |
 | | `sandbox.py` | `Sandbox`: spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` |
 | | `repl.py` | interactive REPL on `Sandbox` |
+| | `mcp_layer.py` | `McpLayer` (item 10): portal + client, `tools`, `call(name, args) -> str` |
 
 Teammates' code (not ours): `src/mcp_server/` (servers, tools, `McpClient`),
 `mcp_tools_*.py` at the root, `src/errors.py`, `src/constants.py`.
 
 **Works:** config + validation, import allowlist, restricted builtins, `final_answer`,
 LLM tracebacks, soft + hard timeout (partial stdout kept), child death → respawn, Ctrl-C,
-tool-call round trip with a local `echo` tool.
-**Not yet:** MCP (no real tools), filesystem, network, memory limits, sandbox manual.
+tool-call round trip, real MCP tools over stdio (`McpLayer`).
+**Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits, sandbox manual.
 
 ## Next
 1. **Item 13:** sandbox manual from `list[ToolSpec]` (item 12 done, bar a unit test for
