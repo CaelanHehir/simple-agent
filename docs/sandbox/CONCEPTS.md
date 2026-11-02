@@ -8,6 +8,9 @@ design choices (those are in `DECISIONS.md`).
   closures resolve); reusing the same dict makes variables persist.
 - `eval` takes an expression and returns its value; `exec` takes statements and returns
   `None` (`x = 5` is a statement → `eval` rejects it).
+- The last traceback line is `module.QualName: msg`, except when `__module__` is
+  `"builtins"` or `"__main__"` (then just `QualName`). `__module__` is a plain class
+  attribute: setting it in the class body changes how the class is named everywhere.
 - `compile` modes: `"single"` echoes expressions (human REPL), `"exec"` doesn't (agent
   blocks: `().__class__` as a bare expression shows nothing, wrap it in `print`).
   `codeop.compile_command` only answers "is the input complete?"; `compile(source,
@@ -318,7 +321,10 @@ design choices (those are in `DECISIONS.md`).
   running in another thread.
 - `CallToolResult` from the team's server (probed): a `list[str]` return → one
   `TextContent` per item; `None` → empty `content`; a tool that raises → `is_error=True`
-  + one generic text "Error executing tool X" (cause hidden by the server).
+  + one generic text "Error executing tool X" (cause hidden by the server). Why: the
+  SDK server passes the message only for its own `ToolError`
+  (`mcp.server.mcpserver.exceptions`); any other exception = a crash, logged on the
+  server's stderr only.
 - **MCP SDK 2.x** (2.3.0), not 1.x: `MCPServer` (not `FastMCP`), snake_case fields
   (`Tool.input_schema`, `CallToolResult.is_error` / `.content` / `.structured_content`),
   `streamable_http_client`. Unchanged: `StdioServerParameters`, `stdio_client`,

@@ -285,6 +285,10 @@ In order:
   it's a normal error the LLM may catch, and the worker's `except Exception` must turn it
   into `RUNTIME_ERROR` (`BaseException` = control flow only). A tool that *runs* but
   reports a bad result (`run_tests` with failing tests) is not an error: no raise.
+  **Presented as a builtin:** installed by `build_namespace` (so `except ToolError`
+  works; otherwise a `NameError` would fire only when a tool fails) and
+  `__module__ = "builtins"` (traceback shows `ToolError`, not `src.errors.ToolError`).
+  Empty body: no Python-defined method, so no `__globals__` into `src.errors`.
   Rejected: `"[TOOL ERROR] ..."` strings (invisible unless printed; the error string
   flows on as data; only `startswith` can detect it; a JSON-tool-calling convention
   where the string *is* the observation, which doesn't apply to code).

@@ -51,7 +51,9 @@ Where the sandbox stands and what's next. Start here.
   written (by Claude), then the layer written by hand (anyio portal + `ExitStack`,
   `call` → `str` or `ToolError`; the two `call` messages by Claude). `__main__` wired:
   `run_tests` called from the REPL through the MBPP server over stdio, end to end.
-  Decided: tool errors raise `ToolError` in the LLM's code (item 18).
+  Decided: tool errors raise `ToolError` in the LLM's code (item 18); then installed
+  as a builtin with `__module__ = "builtins"`. Lost server error messages traced to
+  the SDK (only its own `ToolError` keeps its text). Items 19–20 planned.
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -81,12 +83,9 @@ tool-call round trip, real MCP tools over stdio (`McpLayer`).
 **Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits, sandbox manual.
 
 ## Next
-1. **Item 13:** sandbox manual from `list[ToolSpec]` (item 12 done, bar a unit test for
-   the reserved-names check).
-2. **Item 9:** MCP probe script. The guide was deleted with `scratch/` (`fe12b36`):
-   `git show fe12b36^:scratch/INSTRUCTIONS.md`.
-3. **Item 10:** adapt `McpClient` **with the team**, then a new `McpLayer` (option A, see
-   `DECISIONS.md` › MCP): hands `Sandbox` a `list[ToolSpec]` + one `call(name, args) ->
-   str`.
-4. **Tell the team:** new `Sandbox` API, catch `SandboxError` per task, tool-name
-   rules, MBPP default transport, `end_line = inf`, pair on `McpClient`.
+1. **Item 19:** tool argument check in the wrapper (`TODO.md` › Next session).
+2. **Item 20:** tool name sanitization in the layer.
+3. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
+4. **Item 13:** sandbox manual (needs 18–20 settled).
+5. **Tell the team:** the chehir list in `TODO.md` item 10 (env allowlist first), new
+   `Sandbox` API, catch `SandboxError` per task, `ToolError` in the LLM's code.
