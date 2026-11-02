@@ -3,7 +3,6 @@ class AgentError(Exception):
 
 
 # MCP errors
-
 class McpError(AgentError):
     pass
 
@@ -26,7 +25,6 @@ class McpToolError(McpError):
 
 
 # Sandbox errors
-
 class ConfigError(Exception):
     """Custom exception for sandbox config errors."""
     pass
