@@ -53,6 +53,7 @@ only the solution code.
 MBPP_USER_PROMPT_TEMPLATE = """Your task: {task_description}
 Your solution must pass these tests: {test_list}"""
 
+
 SWEBENCH_SYSTEM_PROMPT_BASE = """You are an expert software engineer resolving
 real GitHub issues in open-source Python repositories, as in the SWE-bench
 benchmark.
