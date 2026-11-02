@@ -1,4 +1,3 @@
-import sys
 import asyncio
 from functools import wraps
 from contextlib import AsyncExitStack
@@ -8,8 +7,7 @@ from exceptiongroup import BaseExceptionGroup
 from httpx2 import TransportError, UnsupportedProtocol
 from mcp import Tool, ClientSession, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
-from typing import (Any, Callable, Literal, ParamSpec, TypeVar, Awaitable,
-                    Concatenate)
+from typing import Any, Callable, ParamSpec, TypeVar, Awaitable, Concatenate
 from src.constants import HTTP_CONNECT_TIMEOUT
 from src.errors import McpError, McpClientError
 from src.sandbox.models import ToolSpec
@@ -57,25 +55,32 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
 
 
 class McpClient:
-    def __init__(self, server_type: Literal["mbpp", "swebench"],
-                 transport_type: Literal["stdio", "streamable-http"],
-                 argument: str) -> None:
-        if transport_type not in ("stdio", "streamable-http"):
-            raise McpError(f"Unsupported transport type '{transport_type}'")
-        if server_type not in ("mbpp", "swebench"):
-            raise McpError(f"Undefined MCP server '{server_type}'")
-
-        self.server_type = server_type
-        self.transport_type = transport_type
-
-        if transport_type == "stdio":
-            self.server_path = argument
+    def __init__(self, server_args: list[str] | str) -> None:
+        if isinstance(server_args, str):
+            if not server_args.startswith(("http://", "https://")):
+                raise McpClientError("Invalid HTTP URL. The streamable-http "
+                                     "transport requires an URL starting with "
+                                     "'http://' or 'https://'.")
+            self.transport_type = "streamable-http"
+            self.http_url = server_args
+        elif isinstance(server_args, list):
+            self.transport_type = "stdio"
+            if any(not isinstance(arg, str) for arg in server_args):
+                raise McpClientError("Invalid STDIO server configuration: "
+                                     f"{server_args}. Expected format: "
+                                     "'<executable> <arguments>'.\n"
+                                     "Example: python mcp_tools_swebench.py")
+            try:
+                self.executable = server_args[0]
+                self.args = server_args[1:]
+            except IndexError:
+                raise McpClientError("Invalid STDIO server configuration: "
+                                     f"{server_args}. Expected format: "
+                                     "'<executable> <arguments>'.\n"
+                                     "Example: python mcp_tools_swebench.py")
         else:
-            if not argument.startswith(("http://", "https://")):
-                raise McpError("Invalid HTTP URL. The streamable-http "
-                               "transport requires an URL starting with "
-                               "'http://' or 'https://'.")
-            self.http_url = argument
+            raise McpClientError("Invalid server config. Expected 'str' or "
+                                 "'list[str]'.")
 
         self._stack: AsyncExitStack | None = None
         self._session: ClientSession | None = None
@@ -88,10 +93,8 @@ class McpClient:
         stack = AsyncExitStack()
         try:
             if self.transport_type == "stdio":
-                params = StdioServerParameters(command=sys.executable,
-                                               args=["-m",
-                                                     self.server_path,
-                                                     self.transport_type])
+                params = StdioServerParameters(command=self.executable,
+                                               args=self.args)
                 context = stdio_client(params)
                 read, write = await stack.enter_async_context(context)
             else:
@@ -156,13 +159,14 @@ class McpClient:
 
 
 async def main():
-    swebench_server = "src.mcp_server.mcp_server_swebench"
+    swebench_server_args = ["python", "-m",
+                            "src.mcp_server.mcp_server_swebench"]
     # mbpp_server = "src.mcp_server.mcp_server_mbpp"
     # http_server = "http://127.0.0.1:8000/mcp"
 
     print("\n--- STDIO TESTS ---\n")
     try:
-        mcp_swebench = McpClient("swebench", "stdio", swebench_server)
+        mcp_swebench = McpClient(swebench_server_args)
         await mcp_swebench.connect()
         print("Swe_bench tools:")
         tools = await mcp_swebench.discover_tools()
