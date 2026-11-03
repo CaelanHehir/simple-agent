@@ -273,6 +273,11 @@ In order:
   `"Type: message"`) / `SUCCESS`. A non-`str` return → `TOOL_ERROR` "returned int instead
   of str" (a contract violation = our bug, shown, not hidden by `str()`). `_run_tool`
   never knows about MCP.
+- **`--mcp-stdio` command run as given** (2026-11-03): `shlex.split`, then the OS looks
+  `python` up in `PATH` (no shell); under `uv run`, `.venv/bin` comes first → the
+  project's 3.10 with `mcp`. A bad command / path → `[MCPERROR]`, exit 1 (tested).
+  Rejected: replacing `python` with `sys.executable` (silently rewrites the user's
+  command; `python3.12` on purpose would be lost).
 - The MCP layer adapts `CallToolResult` to that contract: text blocks joined, `is_error`
   → **raise** → `TOOL_ERROR` via `_run_tool`.
 - **In the child, a failed tool call raises `ToolError`** (2026-11-02, item 18; replaces
@@ -305,6 +310,16 @@ In order:
   `params` / `required` read once at build time (`.get` fallbacks: no `properties` = no
   params, no `required` = all optional); `__name__` = `__qualname__` = tool name, `__doc__`
   = MCP `description` (else `None`).
+- **Arguments must be JSON** (item 19, 2026-11-03): checked in the wrapper, after the
+  bad-call checks, before `call_fn`; `TypeError` `tool() argument 'x': <reason>`. Not a
+  type check against the schema (still the server's), only "can it cross the wire".
+  `describe_unsendable` = `json.dumps(allow_nan=False, default=reject_unsendable)`, its
+  `str(e)` reused as is (also the vague float one: rare). The `default=` callback sees
+  the offending object at any depth → hint "pass the source code as a string" for
+  functions, nested ones included. Kept as conversions: tuple → list, non-`str` keys →
+  `str` (JSON has neither; Pydantic on the server converts back). Rejected: a hand-written
+  recursive checker (cycles, keys: more code for the same result); `__class__.__name__`
+  on the top-level value (misses nested functions).
 - **`ToolSpec` model** (`models.py`): `name`, `description: str | None`, `input_schema`
   (SDK spelling: our own parent ↔ child format, no alias / `by_alias`). `extra="ignore"`,
   not strict: built straight from an SDK `Tool` dump (`title`, `annotations`, ... dropped).
@@ -369,11 +384,44 @@ In order:
   copies, JSON snapshots in `__init__` (guarding against a caller that doesn't exist).
   Caller opens it before and closes it after `Sandbox` (nested `with`). Rejected:
   `Sandbox.__init__` calling `list_tools()` itself (every test needs a server).
+  **Superseded** (2026-11-03): `Sandbox` owns the layer (next entry).
+- **`Sandbox` owns the MCP layer** (2026-11-03): `Sandbox(config, mcp_server=None,
+  required_tools=frozenset())`; one `with` for the orchestrator, which no longer imports
+  `McpLayer`. `mcp_server`: list = stdio argv, str = URL (McpClient's convention), None
+  = no tools (`_no_tool_backend`). `__init__` opens the layer first, closes it on any
+  `BaseException` before re-raising (`__exit__` never runs for a failed `__init__`);
+  `close()` = child, then layer (`finally`). Tested: no server left after `close()` or a
+  failed `__init__`. The earlier objection (tests need a server) is accepted: tool tests
+  use a scratch server. Dropped: `call_fn` / `tools` parameters and the "tools without
+  `call_fn`" `ValueError`. Coupling: `sandbox.py` imports `McpLayer` (SDK in the parent
+  only; the child's imports never reach `sandbox.py` → `namespace.py` must never import
+  `mcp_layer.py`).
+- **Mandatory tools = a list passed in, not a mode** (2026-11-03): `required_tools`
+  (server names, checked before renaming, all missing ones in one `ConfigError`);
+  constants `MBPP_REQUIRED_TOOLS`, `SWEBENCH_REQUIRED_TOOLS` in `constants.py`, passed by
+  the agents; the CLI passes none (unknown server must work). Rejected: `benchmark=`
+  mode (`Sandbox` would know the benchmarks, and a mode grows). Limit: names only, so
+  `run_tests` can't tell an MBPP server from a SWE-bench one.
 - **Tool names checked in the parent, at startup** (`validate_tool_names`), before the
   child is spawned: not an identifier, hard keyword (`keyword.kwlist`; soft ones allowed),
   reserved (`final_answer`, `__import__`, authorized builtins, any `__` prefix), duplicate
   → fail with a clear error. Rejected: checking in the child (startup death looks like a
   crash → respawn loop, message lost); skipping bad tools with a warning (silent).
+  **Superseded by renaming** (item 20, 2026-11-03); kept as a safety net after it (a
+  failure = our bug).
+- **Tool names renamed, not rejected** (item 20, 2026-11-03): an unknown server must
+  work, one odd name must not block its other tools. `sanitize_tool_name` (ASCII only:
+  not `A-Za-z0-9_` → `_`; not an identifier or starts with `_` → prefix `tool_`; hard
+  keyword → trailing `_`), then `assign_python_names` over the whole list: taken
+  (authorized builtins, reserved names, earlier tools) → `_2`, `_3`, ... Done **in
+  `Sandbox`**, not the layer: validity and builtin clashes are Python / sandbox facts
+  (the layer would have needed the config); the layer stays pure MCP, the child and
+  wrappers only see Python names. `_server_names` holds **every** tool (`python →
+  server`): one `.get` in `_run_tool` both checks (`UNAVAILABLE`) and translates.
+  Rejected: Unicode-aware names (NFKC: `ﬁle` is parsed as `file`; real servers and LLM
+  APIs use ASCII anyway); `_`-prefixed names (item 16, `__` safety net); failing on
+  clashes; doing it in the layer. Known cost: server error texts use the server name
+  (the manual can show both, item 13).
 - **Reserved names = one constant** (`RESERVED_BUILTIN_NAMES`, `constants.py`), read by
   `validate_tool_names`; `build_namespace` collects its own builtins in a dict, checks the
   keys **equal** the constant (both directions) before installing. Rejected: a config

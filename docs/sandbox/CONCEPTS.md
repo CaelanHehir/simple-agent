@@ -293,6 +293,16 @@ design choices (those are in `DECISIONS.md`).
   EAGAIN, ENOMEM, E2BIG, `FileNotFoundError`).
 - **Zombie:** a finished child stays in the process table until its parent reads its
   exit status (`wait()`); `kill()` on an already-dead child is harmless in `subprocess`.
+- **Callback:** a function passed *uncalled* (`key=by_length`, no `()`); the receiver
+  calls it when it needs to. `json.dumps(default=f)` calls `f(obj)` on each object it
+  can't encode, at any depth: a return value is encoded instead, a raise propagates.
+- **`json.dumps`:** `allow_nan=True` (default) writes `NaN` / `Infinity` (not valid JSON;
+  Pydantic sends `null`) → `allow_nan=False` raises `ValueError`; a cycle →
+  `ValueError("Circular reference detected")`. JSON has no tuples and only `str` keys:
+  `(1, 2)` → `[1, 2]`, `{1: "a"}` → `{"1": "a"}`, and Pydantic validation converts back
+  (`dict[int, str]`). The "when serializing list item 0" lines are exception **notes**
+  (`__notes__`, PEP 678), added by `json` only from 3.14 and not in `str(e)` → test on
+  the project's Python (`uv run python`).
 - **Null object pattern:** instead of `X | None` + checks at every use, store a default
   object with the same interface that does nothing or raises.
 - A function has no clean "my own name": `sys._getframe().f_code.co_name` is the *code*
