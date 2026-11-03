@@ -108,8 +108,7 @@ class McpClient:
             if self.transport_type == "stdio":
                 env = {**get_default_environment(),
                        **{k: os.environ[k] for k in
-                          ("DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR",
-                           "TESTBED_PATH")
+                          ("DOCKER_HOST", "DOCKER_CONFIG", "TESTBED_PATH")
                            if k in os.environ}}
                 params = StdioServerParameters(command=self.executable,
                                                args=self.args,
