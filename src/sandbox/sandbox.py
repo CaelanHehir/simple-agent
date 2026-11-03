@@ -12,7 +12,7 @@ from src.errors import SandboxError
 from src.sandbox.models import (
     SandboxConfig, ExecutionResult, Outcome, ToolSpec, ToolSpecs
 )
-from .namespace import validate_tool_names
+from .namespace import assign_python_names, validate_tool_names
 from .protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER,
     READY_ADAPTER
@@ -50,8 +50,11 @@ class Sandbox:
                 "Sandbox got tools but no call_fn: "
                 "the tools could never be run"
             )
-        self._tools = tools if tools is not None else []
-        self._tool_names = {tool.name for tool in self._tools}
+        # the child and the manual only see Python names; `_run_tool`
+        # translates back with `_server_names` (python_name -> server_name)
+        self._tools, self._server_names = assign_python_names(
+            tools if tools is not None else [], config
+        )
         self._call_fn = call_fn if call_fn is not None else _no_tool_backend
 
         self._step = 1
@@ -59,6 +62,7 @@ class Sandbox:
         self._channel: Channel
         self._timed_out = False
         self._pending_note = ""
+        # safety net: after renaming, a failure here is our bug
         validate_tool_names(self._tools, self._config)
         self._spawn_child()
 
@@ -213,13 +217,15 @@ class Sandbox:
         """
         """
 
-        if call.name not in self._tool_names:
+        # never forward a name just because the child asked
+        server_name = self._server_names.get(call.name)
+        if server_name is None:
             return ToolResult(
                 outcome=ToolOutcome.UNAVAILABLE,
                 id=call.id
                 )
         try:
-            result = self._call_fn(call.name, call.args)
+            result = self._call_fn(server_name, call.args)
         except Exception as e:
             return ToolResult(
                 outcome=ToolOutcome.TOOL_ERROR,

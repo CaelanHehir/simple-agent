@@ -3,13 +3,66 @@
 
 import builtins
 import keyword
+import json
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any, Mapping, Sequence, Callable
-from types import ModuleType
-from src.constants import RESERVED_BUILTIN_NAMES
+from string import ascii_letters, digits
+from typing import Any, Mapping, Sequence, Callable, NoReturn
+from types import ModuleType, FunctionType
+from src.constants import RESERVED_BUILTIN_NAMES, SANITIZED_TOOL_PREFIX
 from src.sandbox.models import SandboxConfig, ToolSpec
 from src.errors import FinalAnswer, ConfigError, ToolError
+
+VALID_ASCII = ascii_letters + digits + "_"
+
+
+def sanitize_tool_name(tool_name: str) -> str:
+    """
+    """
+
+    chars = list(tool_name)
+    for i, char in enumerate(chars):
+        if char not in VALID_ASCII:
+            chars[i] = "_"
+
+    python_name: str = ''.join(chars)
+    if not python_name.isidentifier() or python_name.startswith("_"):
+        python_name = SANITIZED_TOOL_PREFIX + python_name
+    if keyword.iskeyword(python_name):
+        python_name = python_name + "_"
+
+    return python_name
+
+
+def assign_python_names(
+        tools: list[ToolSpec],
+        config: SandboxConfig
+) -> tuple[list[ToolSpec], dict[str, str]]:
+    """Give every tool a callable Python name.
+
+    Returns the specs renamed (copies, the caller's list is untouched) and
+    `python_name -> server_name` for every tool, renamed or not. A name
+    already taken (sandbox builtin, reserved name, earlier tool) gets
+    `_2`, `_3`, ... appended.
+    """
+
+    taken: set[str] = set(config.authorized_builtins) | RESERVED_BUILTIN_NAMES
+    renamed: list[ToolSpec] = []
+    server_names: dict[str, str] = {}
+
+    for tool in tools:
+        base = sanitize_tool_name(tool.name)
+        python_name = base
+        suffix = 2
+        while python_name in taken:
+            python_name = f"{base}_{suffix}"
+            suffix += 1
+
+        taken.add(python_name)
+        server_names[python_name] = tool.name
+        renamed.append(tool.model_copy(update={"name": python_name}))
+
+    return renamed, server_names
 
 
 def validate_tool_names(
@@ -50,6 +103,32 @@ def validate_tool_names(
                 "for Python internals are not allowed."
             )
         seen.add(name)
+
+
+def reject_unsendable(obj: Any) -> NoReturn:
+    """`default=` callback for json.dumps: called on any object json
+    cannot encode, at any depth. Always raises, never converts.
+    """
+
+    message = (
+        f"Object of type {type(obj).__name__} is not JSON serializable"
+    )
+    if isinstance(obj, FunctionType):
+        message += (
+            ". Tool arguments are sent as JSON: "
+            "pass the source code as a string."
+        )
+    raise TypeError(message)
+
+
+def describe_unsendable(value: Any) -> str | None:
+    """None if `value` can be sent to a tool as JSON, else why not."""
+
+    try:
+        json.dumps(value, allow_nan=False, default=reject_unsendable)
+    except (TypeError, ValueError) as e:
+        return str(e)
+    return None
 
 
 def make_tool_fn(
@@ -108,6 +187,13 @@ def make_tool_fn(
                 f"{tool_name}() missing {len(missing)} required positional "
                 f"argument{plural}: {names}"
             )
+
+        for param, value in bound.items():
+            reason = describe_unsendable(value)
+            if reason is not None:
+                raise TypeError(
+                    f"{tool_name}() argument '{param}': {reason}"
+                )
 
         return call_fn(tool_name, bound)
 
