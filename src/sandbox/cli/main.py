@@ -4,11 +4,11 @@
 import sys
 import gnureadline  # noqa: F401
 from src.errors import ConfigError
-from src.sandbox.repl import repl_interface
+from src.sandbox.cli.repl import repl_interface
 from src.sandbox.models import SandboxConfig
-from src.sandbox.args import build_arg_parser
+from src.sandbox.cli.args import build_arg_parser
 from src.sandbox.loader import load_sandbox_config
-from src.sandbox.sandbox import Sandbox
+from src.sandbox.parent.sandbox import Sandbox
 from src.errors import McpClientError
 
 

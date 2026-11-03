@@ -19,7 +19,7 @@ from src.sandbox.models import (
     ToolSpec
 )
 from src.sandbox.protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
-from src.sandbox.namespace import build_namespace
+from src.sandbox.child.namespace import build_namespace
 from src.constants import PROTOCOL_ERROR_EXIT_CODE
 
 

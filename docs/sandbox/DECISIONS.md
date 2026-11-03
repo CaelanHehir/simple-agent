@@ -37,7 +37,15 @@ refer to `TODO.md`.
   frame filtering. The REPL (input, prompts, `codeop`, exit/EOF, Ctrl-C, printing) and
   the agent both call through `Sandbox`; nothing drives the REPL through stdin.
 - **File layout by process** (shared / child / parent, see `LOG.md`): flat package, split
-  into subpackages along these lines only if it grows.
+  into subpackages along these lines only if it grows. A file serves **one side**: the
+  parent-only name checks left `namespace.py` (child) for `tool_names.py` (2026-11-03).
+- **Subpackages `child/`, `parent/`, `cli/`** (2026-11-03, on request), shared files at
+  the root (`models`, `protocol`, `channel`, `loader`: the orchestrator loads configs
+  too). `child.py` → `child/__main__.py`, so the spawn stays `-m src.sandbox.child`;
+  `__main__.py` → `cli/main.py` (entry point updated). Absolute `src.` imports
+  everywhere. Rule: **no re-exports in `src/sandbox/__init__.py`** (the child imports
+  it: re-exporting `Sandbox` would load the MCP SDK next to the LLM's code); checked:
+  importing `child` loads nothing from `parent/`, `cli/`, `mcp`, `anyio`.
 
 ## Packaging
 - **`src` is the installed package** (2026-10-30): non-standard (`src/` is usually a
@@ -420,8 +428,9 @@ In order:
   server`): one `.get` in `_run_tool` both checks (`UNAVAILABLE`) and translates.
   Rejected: Unicode-aware names (NFKC: `ﬁle` is parsed as `file`; real servers and LLM
   APIs use ASCII anyway); `_`-prefixed names (item 16, `__` safety net); failing on
-  clashes; doing it in the layer. Known cost: server error texts use the server name
-  (the manual can show both, item 13).
+  clashes; doing it in the layer. Known cost, accepted: server error texts use the
+  server name; the manual shows only Python names (tokens on every prompt for a rare,
+  mild mismatch).
 - **Reserved names = one constant** (`RESERVED_BUILTIN_NAMES`, `constants.py`), read by
   `validate_tool_names`; `build_namespace` collects its own builtins in a dict, checks the
   keys **equal** the constant (both directions) before installing. Rejected: a config

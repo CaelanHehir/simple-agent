@@ -5,7 +5,7 @@ import traceback
 import codeop
 import sys
 from src.sandbox.models import ExecutionResult
-from src.sandbox.sandbox import Sandbox
+from src.sandbox.parent.sandbox import Sandbox
 
 
 def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:

@@ -12,15 +12,15 @@ from src.errors import SandboxError
 from src.sandbox.models import (
     SandboxConfig, ExecutionResult, Outcome, ToolSpec, ToolSpecs
 )
-from .namespace import (
+from src.sandbox.parent.tool_names import (
     assign_python_names, check_required_tools, validate_tool_names
 )
-from .mcp_layer import McpLayer
-from .protocol import (
+from src.sandbox.parent.mcp_layer import McpLayer
+from src.sandbox.protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER,
     READY_ADAPTER
 )
-from .channel import Channel
+from src.sandbox.channel import Channel
 from src.constants import (
     CHILD_CLOSE_TIMEOUT_SECONDS, HARD_TIMEOUT_GRACE_SECONDS,
     SIGTERM_GRACE_SECONDS
@@ -46,7 +46,8 @@ class Sandbox:
     ) -> None:
         """
         `mcp_server`: a list = stdio command (argv, e.g. `shlex.split`), a
-        str = HTTP URL (McpClient's convention); None = no tools. `required_tools`: server names that must be exposed
+        str = HTTP URL (McpClient's convention); None = no tools.
+        `required_tools`: server names that must be exposed
         (`MBPP_REQUIRED_TOOLS`, ...), empty = no check.
         """
 

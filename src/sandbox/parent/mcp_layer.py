@@ -8,10 +8,10 @@ from mcp.types import CallToolResult, TextContent
 from functools import partial
 from typing import Any
 from types import TracebackType
-from ..mcp_server.McpClient import McpClient
-from ..constants import TOOL_CALL_TIMEOUT
-from ..errors import ToolError
-from .models import ToolSpec
+from src.mcp_server.McpClient import McpClient
+from src.constants import TOOL_CALL_TIMEOUT
+from src.errors import ToolError
+from src.sandbox.models import ToolSpec
 
 
 def get_tool_specs(mcp_tools: list[Tool]) -> list[ToolSpec]:
