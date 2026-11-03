@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
-sandbox = "src.sandbox.__main__:main"
+sandbox = "src.sandbox.cli.main:main"
 
 [build-system]
 requires = ["hatchling"]

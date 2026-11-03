@@ -63,25 +63,36 @@ Where the sandbox stands and what's next. Start here.
   `Sandbox` now owns the MCP layer (`mcp_server=`), `required_tools` + benchmark
   constants, REPL takes a ready `Sandbox`, `main` catches startup errors (refactor by
   Claude, on request). Tested over stdio with the MBPP server and through the CLI.
+  Item 13 designed: read-only `manual` property, built once in `__init__` by
+  `manual.py`, sandbox part only (no intro), Python names only, rules that change the
+  code (imports, dirs, time limit, `ToolError`). Parent-side name checks split out of
+  `namespace.py` into `tool_names.py`; `test.py` deleted; package split into `child/`,
+  `parent/`, `cli/` (all by Claude, on request). Startup tests + CLI rerun after.
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
-installed package, entry point `src.sandbox.__main__:main`, child run as
-`-m src.sandbox.child`. `uv run sandbox` works; flake8 + mypy clean.
+installed package, entry point `src.sandbox.cli.main:main`, child run as
+`-m src.sandbox.child` (its `__main__.py`). `uv run sandbox` works; flake8 + mypy clean.
+Orchestrator imports: `src.sandbox.parent.sandbox.Sandbox`, `src.sandbox.loader`,
+`src.sandbox.models`.
 
-| Side | File | Role |
+| Dir | File | Role |
 |---|---|---|
-| Shared | `models.py` | `SandboxConfig`, `ToolSpec`, `ToolSpecs`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
+| `src/sandbox/` (shared) | `models.py` | `SandboxConfig`, `ToolSpec`, `ToolSpecs`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
 | | `protocol.py` | `Code`, `ToolCall`, `ToolResult` + `TypeAdapter` constants |
 | | `channel.py` | `Channel`: one JSON line per message, `receive(adapter)` |
+| | `loader.py` | `load_sandbox_config` (CLI and orchestrator) |
 | | `../errors.py`, `../constants.py` | exceptions; bounds, grace periods, exit codes (shared files) |
-| Child | `child.py` | entry point: config from argv, signal handlers, main loop |
+| `child/` | `__main__.py` | entry point: config from argv, signal handlers, main loop |
 | | `worker.py` | `SandboxWorker`: `execute()`, tracebacks, timers, tool proxies |
-| | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer`, tool wrappers (`make_tool_fn`, `describe_unsendable`); `sanitize_tool_name`, `assign_python_names`, `validate_tool_names` (called by the parent) |
-| Parent | `__main__.py`, `args.py`, `loader.py` | CLI, config loading |
-| | `sandbox.py` | `Sandbox`: owns the `McpLayer`, required tools + renaming, spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` (server name via `_server_names`), `close()` |
-| | `repl.py` | interactive REPL on a ready `Sandbox` (built and error-checked by `__main__`) |
+| | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer`, tool wrappers (`make_tool_fn`, `describe_unsendable`) |
+| `parent/` | `sandbox.py` | `Sandbox`: owns the `McpLayer`, required tools + renaming, spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` (server name via `_server_names`), `close()` |
 | | `mcp_layer.py` | `McpLayer` (item 10): portal + client, `tools`, `call(name, args) -> str` |
+| | `tool_names.py` | `sanitize_tool_name`, `assign_python_names`, `check_required_tools`, `validate_tool_names` |
+| | `manual.py` | sandbox manual builder (item 13, in progress) |
+| `cli/` | `main.py` | `uv run sandbox`: args, config, builds the `Sandbox` (startup errors → `[MCPERROR]` / `[CONFIGERROR]`) |
+| | `args.py` | argparse, `--mcp-stdio` / `--mcp-server` validation |
+| | `repl.py` | interactive REPL on a ready `Sandbox` |
 
 Teammates' code (not ours): `src/mcp_server/` (servers, tools, `McpClient`),
 `mcp_tools_*.py` at the root, `src/errors.py`, `src/constants.py`.
@@ -97,5 +108,5 @@ tool-call round trip, real MCP tools over stdio (`McpLayer`).
 3. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
 4. **Item 13:** sandbox manual (needs 18–20 settled).
 5. **Tell the team:** the chehir list in `TODO.md` item 10 (env allowlist first), new
-   `Sandbox` API (`mcp_server=` list / URL, `required_tools=MBPP_REQUIRED_TOOLS` /
+   `Sandbox` API (`from src.sandbox.parent.sandbox import Sandbox`, `mcp_server=` list / URL, `required_tools=MBPP_REQUIRED_TOOLS` /
    `SWEBENCH_REQUIRED_TOOLS`, no `McpLayer` on their side), catch `SandboxError` per task, `ToolError` in the LLM's code.
