@@ -1,0 +1,101 @@
+# Sandbox work log (bturro)
+
+Where the sandbox stands and what's next. Start here.
+
+| File | Contents | Changes |
+|---|---|---|
+| `LOG.md` (this) | sessions, code map, next steps | every session |
+| [`TODO.md`](TODO.md) | full roadmap + open questions | when an item starts/ends |
+| [`DECISIONS.md`](DECISIONS.md) | what was decided, why, what was rejected | when a decision is made |
+| [`CONCEPTS.md`](CONCEPTS.md) | what was learned (Python, OS, tooling) | when something is learned |
+
+## Sessions
+- **2026-10-16 → 18**: read the subject, designed the sandbox from first principles,
+  interactive REPL.
+- **2026-10-19**: config validation, timeout/kill design, parent⇄child protocol, MCP
+  proxying (design only). Enforcement layers, how imports work.
+- **2026-10-21 → 22**: `final_answer` storage, `safe_import` (submodules vs attributes,
+  modules as attributes, wildcard imports), `execute()` split.
+- **2026-10-25**: `ExecutionResult` cleanup, `execute()` finished, `SandboxWorker`, LLM
+  tracebacks across steps, REPL `"single"` mode, config bounds, process experiments.
+- **2026-10-26**: transport layer: `Channel` (NDJSON), `protocol.py` adapters, child
+  main loop. Designed the `Sandbox` parent API.
+- **2026-10-27 → 28**: `Sandbox` parent (spawn, `execute`, close), child death → reset
+  + respawn, unencodable strings, step numbering owned by the parent.
+- **2026-10-29**: soft timeout, REPL on `Sandbox`, Ctrl-C handling, tool-call round trip
+  (`echo`) with both timers paused, `SIGTERM` handler (written by Claude). Async basics.
+- **2026-10-30**: `src` as the installed package (written by Claude); merged
+  `mcp-server` into `sandbox_mcp`, deps cleaned; read the teammates' MCP code; MCP
+  client lifetime design (option A); item 9 guide in `scratch/INSTRUCTIONS.md`; work log
+  split into `docs/sandbox/`. `McpClient` per-call session issue written up for the team
+  (`docs/mcp_session_issue.md`). 2c: `Utf8Str` on the models (written by Claude). Item 5 read through. Item 6
+  tests all pass in a real terminal; parent notes also into `full_traceback`. 6b: hard
+  timer re-armed on Ctrl-C during a tool (written by Claude).
+  Item 11: `run_tests` wrapper written by hand, tested end to end.
+  Item 12 started: `make_tool_fn` in `namespace.py` written by hand, unit-tested;
+  wrappers not registered yet (the sandbox has no tools right now).
+- **2026-10-31**: item 12 continued. Wrappers registered by `build_namespace` (by hand);
+  `validate_tool_names` in the parent at startup (by hand, messages by Claude); MCP layer
+  decided **separate** from `Sandbox`; tools split into data (specs) + behavior (one
+  `call_fn`); `_run_tool` rewritten on it (by hand); null object `_no_tool_backend` and
+  fake tool list in the worker (by Claude). Style review; `Optional` → `X | None`.
+  ~1,070 lines of code in `src/sandbox/`. Specs → child via `argv[2]` (by hand);
+  `ToolSpec` / `ToolSpecs` models + refactor off dicts (by Claude); tool round trip
+  tested end to end through a real `Sandbox`. `RESERVED_BUILTIN_NAMES` (constant by
+  Claude, check by hand); startup handshake `Ready` and `Popen`'s `OSError` →
+  `SandboxError` (by Claude). Team items gathered in Next.
+- **2026-11-02**: async `Sandbox` reconsidered, option A kept (bridge in `McpLayer`).
+  Read chehir's new `McpClient` (long-lived session); HTTP `close()` bug reproduced.
+  Sandbox constants and errors now live in `src/constants.py` / `src/errors.py`.
+  Manual: built by `Sandbox`, once. Callers-don't-mutate contract. `McpLayer` guide
+  written (by Claude), then the layer written by hand (anyio portal + `ExitStack`,
+  `call` → `str` or `ToolError`; the two `call` messages by Claude). `__main__` wired:
+  `run_tests` called from the REPL through the MBPP server over stdio, end to end.
+  Decided: tool errors raise `ToolError` in the LLM's code (item 18); then installed
+  as a builtin with `__module__ = "builtins"`. Lost server error messages traced to
+  the SDK (only its own `ToolError` keeps its text). Items 19–20 planned.
+- **2026-11-03**: item 19, tool arguments must be JSON: `json` route chosen, `json`
+  messages tested on 3.10 (3.14 adds notes), `default=` callback for the function hint
+  (code by Claude, on request). Tuple / int keys kept as conversions. Tests left.
+  `--mcp-stdio` command left as typed (`PATH` under `uv run`). Item 20: names renamed
+  instead of rejected; ASCII chosen over Unicode (NFKC); `sanitize_tool_name` by hand;
+  moved from the layer to `Sandbox` (refactor by Claude, on request). Tests left.
+  `Sandbox` now owns the MCP layer (`mcp_server=`), `required_tools` + benchmark
+  constants, REPL takes a ready `Sandbox`, `main` catches startup errors (refactor by
+  Claude, on request). Tested over stdio with the MBPP server and through the CLI.
+
+## Code map
+Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
+installed package, entry point `src.sandbox.__main__:main`, child run as
+`-m src.sandbox.child`. `uv run sandbox` works; flake8 + mypy clean.
+
+| Side | File | Role |
+|---|---|---|
+| Shared | `models.py` | `SandboxConfig`, `ToolSpec`, `ToolSpecs`, `ExecutionResult`, `Outcome` (all on `SandboxModel`), `Utf8Str` |
+| | `protocol.py` | `Code`, `ToolCall`, `ToolResult` + `TypeAdapter` constants |
+| | `channel.py` | `Channel`: one JSON line per message, `receive(adapter)` |
+| | `../errors.py`, `../constants.py` | exceptions; bounds, grace periods, exit codes (shared files) |
+| Child | `child.py` | entry point: config from argv, signal handlers, main loop |
+| | `worker.py` | `SandboxWorker`: `execute()`, tracebacks, timers, tool proxies |
+| | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer`, tool wrappers (`make_tool_fn`, `describe_unsendable`); `sanitize_tool_name`, `assign_python_names`, `validate_tool_names` (called by the parent) |
+| Parent | `__main__.py`, `args.py`, `loader.py` | CLI, config loading |
+| | `sandbox.py` | `Sandbox`: owns the `McpLayer`, required tools + renaming, spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` (server name via `_server_names`), `close()` |
+| | `repl.py` | interactive REPL on a ready `Sandbox` (built and error-checked by `__main__`) |
+| | `mcp_layer.py` | `McpLayer` (item 10): portal + client, `tools`, `call(name, args) -> str` |
+
+Teammates' code (not ours): `src/mcp_server/` (servers, tools, `McpClient`),
+`mcp_tools_*.py` at the root, `src/errors.py`, `src/constants.py`.
+
+**Works:** config + validation, import allowlist, restricted builtins, `final_answer`,
+LLM tracebacks, soft + hard timeout (partial stdout kept), child death → respawn, Ctrl-C,
+tool-call round trip, real MCP tools over stdio (`McpLayer`).
+**Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits, sandbox manual.
+
+## Next
+1. **Item 19:** tests only.
+2. **Item 20:** tests only.
+3. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
+4. **Item 13:** sandbox manual (needs 18–20 settled).
+5. **Tell the team:** the chehir list in `TODO.md` item 10 (env allowlist first), new
+   `Sandbox` API (`mcp_server=` list / URL, `required_tools=MBPP_REQUIRED_TOOLS` /
+   `SWEBENCH_REQUIRED_TOOLS`, no `McpLayer` on their side), catch `SandboxError` per task, `ToolError` in the LLM's code.

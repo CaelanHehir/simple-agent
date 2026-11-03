@@ -6,6 +6,14 @@ from dotenv import load_dotenv
 import fire
 from pydantic import ValidationError
 from llm.base_llm import LLM_Manager
+from sandbox.models import SandboxConfig
+from sandbox.sandbox import Sandbox
+from constants import (
+                       DEFAULT_STDIO_MBPP_SERVER,
+                       DEFAULT_STDIO_SWE_SERVER,
+                       MBPP_REQUIRED_TOOLS,
+                       SWEBENCH_REQUIRED_TOOLS
+                      )
 from llm.data_class import MBPPTaskInput, SolutionOutput, SWEBenchTaskInput
 
 
@@ -146,6 +154,11 @@ class AgentCLI:
                 total_output_tokens=0,
                 total_time_seconds=0.0,
             )
+            sandbox = Sandbox(
+                SandboxConfig=SandboxConfig(),
+                required_tools=SWEBENCH_REQUIRED_TOOLS,
+                mcp_server=DEFAULT_STDIO_SWE_SERVER
+            )
             llm = LLM_Manager(model_name, provider_url, solution_out)
             with open(output, "w", encoding="utf-8") as f:
                 json.dump(
@@ -188,7 +201,12 @@ class AgentCLI:
                 total_time_seconds=0.0,
                 steps=[],
             )
-            llm = LLM_Manager(model_name, provider_url, solution_out)
+            sandbox = Sandbox(
+                SandboxConfig=SandboxConfig(),
+                required_tools=MBPP_REQUIRED_TOOLS,
+                mcp_server=DEFAULT_STDIO_MBPP_SERVER
+            )
+            llm = LLM_Manager(model_name, provider_url, solution_out)67
             with open(output, "w", encoding="utf-8") as f:
                 json.dump(
                     llm.so_out.model_dump(),
@@ -201,7 +219,7 @@ class AgentCLI:
             sys.exit(1)
 
 
-def main():
+def main() -> None:
     load_dotenv()
     if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) == 1:
         print(HELP_TEXT)
