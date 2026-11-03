@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from typing import Optional
 from dotenv import load_dotenv
@@ -8,7 +9,41 @@ from llm.base_llm import LLM_Manager
 from llm.data_class import MBPPTaskInput, SolutionOutput, SWEBenchTaskInput
 
 
+HELP_TEXT = """Usage:
+  python -m src <command> --task_file=<path> --output=<path> \\
+      --model_name=<model> --provider_url=<url>
+
+Commands:
+  agent_swebench    Run the agent on a SWE-bench task
+  agent_mbpp        Run the agent on an MBPP task
+
+Required Arguments:
+  --task_file       Path to the input task JSON file
+                    (e.g., task_mbpp.json or task_swebench.json)
+  --output          Path where the SolutionOutput JSON will be saved
+                    (e.g., solution.json)
+  --model_name      LLM model identifier
+                    (e.g., openai/gpt-oss-120b)
+  --provider_url    Base URL of the LLM API provider
+                    (e.g., https://api.groq.com/openai/v1)
+
+Examples:
+  python -m src agent_mbpp \\
+      --task_file=task_mbpp.json \\
+      --output=solution_mbpp.json \\
+      --model_name="openai/gpt-oss-120b" \\
+      --provider_url="https://api.groq.com/openai/v1"
+
+  python -m src agent_swebench \\
+      --task_file=task_swebench.json \\
+      --output=solution_swe.json \\
+      --model_name="qwen/qwen3-235b-a22b-2507" \\
+      --provider_url="https://openrouter.ai/api/v1"
+"""
+
+
 class AgentCLI:
+    """CLI for running Agent Smith on MBPP and SWE-bench tasks."""
     def _validate_args(
         self,
         task_file: Optional[str],
@@ -89,6 +124,13 @@ class AgentCLI:
         model_name: Optional[str] = None,
         provider_url: Optional[str] = None,
     ):
+        """Run the agent on a SWE-bench task.
+
+        Example:
+            python -m src agent_swebench --task_file=task_swebench.json \\
+                --output=solution.json --model_name="openai/gpt-oss-120b" \\
+                --provider_url="https://api.groq.com/openai/v1"
+        """
         try:
             self._validate_args(task_file, output, model_name, provider_url)
             bench = (30, 300000, 10000, 900000)
@@ -123,6 +165,13 @@ class AgentCLI:
         model_name: Optional[str] = None,
         provider_url: Optional[str] = None,
     ):
+        """Run the agent on an MBPP task.
+
+        Example:
+            python -m src agent_mbpp --task_file=task_mbpp.json \\
+                --output=solution.json --model_name="openai/gpt-oss-120b" \\
+                --provider_url="https://api.groq.com/openai/v1"
+        """
         try:
             self._validate_args(task_file, output, model_name, provider_url)
             bench = (10, 6000, 1500, 120000)
@@ -154,11 +203,15 @@ class AgentCLI:
 
 def main():
     load_dotenv()
+    if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) == 1:
+        print(HELP_TEXT)
+        sys.exit(0)
     try:
         fire.Fire(AgentCLI)
     except (TypeError, fire.core.FireError) as e:
         print(
-            f"[CLI Error] Invalid command or arguments: {e}",
+            f"[CLI Error] Invalid command or arguments: {e}\n"
+            "Run with --help to see usage and examples.",
             file=sys.stderr,
         )
         sys.exit(1)
