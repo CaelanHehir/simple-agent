@@ -65,6 +65,20 @@ def assign_python_names(
     return renamed, server_names
 
 
+def check_required_tools(
+        tools: list[ToolSpec],
+        required: frozenset[str]
+) -> None:
+    """Raise ConfigError listing every required server name not exposed."""
+
+    missing = required - {tool.name for tool in tools}
+    if missing:
+        names = ", ".join(f"'{name}'" for name in sorted(missing))
+        raise ConfigError(
+            f"The MCP server does not expose the required tool(s): {names}"
+        )
+
+
 def validate_tool_names(
         tools: list[ToolSpec],
         config: SandboxConfig

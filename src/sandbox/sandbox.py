@@ -12,7 +12,10 @@ from src.errors import SandboxError
 from src.sandbox.models import (
     SandboxConfig, ExecutionResult, Outcome, ToolSpec, ToolSpecs
 )
-from .namespace import assign_python_names, validate_tool_names
+from .namespace import (
+    assign_python_names, check_required_tools, validate_tool_names
+)
+from .mcp_layer import McpLayer
 from .protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER,
     READY_ADAPTER
@@ -38,33 +41,47 @@ class Sandbox:
     def __init__(
             self,
             config: SandboxConfig,
-            call_fn: Callable[[str, dict[str, Any]], str] | None = None,
-            tools: list[ToolSpec] | None = None
+            mcp_server: list[str] | str | None = None,
+            required_tools: frozenset[str] = frozenset()
     ) -> None:
         """
+        `mcp_server`: a list = stdio command (argv, e.g. `shlex.split`), a
+        str = HTTP URL (McpClient's convention); None = no tools. `required_tools`: server names that must be exposed
+        (`MBPP_REQUIRED_TOOLS`, ...), empty = no check.
         """
 
         self._config = config
-        if tools and call_fn is None:
-            raise ValueError(
-                "Sandbox got tools but no call_fn: "
-                "the tools could never be run"
-            )
-        # the child and the manual only see Python names; `_run_tool`
-        # translates back with `_server_names` (python_name -> server_name)
-        self._tools, self._server_names = assign_python_names(
-            tools if tools is not None else [], config
-        )
-        self._call_fn = call_fn if call_fn is not None else _no_tool_backend
+        self._layer: McpLayer | None = None
+        self._call_fn: Callable[[str, dict[str, Any]], str] = _no_tool_backend
+        self._tools: list[ToolSpec] = []
+        self._server_names: dict[str, str] = {}
 
         self._step = 1
         self._child: subprocess.Popen[str]
         self._channel: Channel
         self._timed_out = False
         self._pending_note = ""
-        # safety net: after renaming, a failure here is our bug
-        validate_tool_names(self._tools, self._config)
-        self._spawn_child()
+
+        # __exit__ never runs if __init__ raises: close the layer here
+        try:
+            server_tools: list[ToolSpec] = []
+            if mcp_server is not None:
+                self._layer = McpLayer(mcp_server)
+                server_tools = self._layer.tools
+                self._call_fn = self._layer.call
+            check_required_tools(server_tools, required_tools)
+            # the child and the manual only see Python names; `_run_tool`
+            # translates back with `_server_names` (python -> server name)
+            self._tools, self._server_names = assign_python_names(
+                server_tools, config
+            )
+            # safety net: after renaming, a failure here is our bug
+            validate_tool_names(self._tools, self._config)
+            self._spawn_child()
+        except BaseException:
+            if self._layer is not None:
+                self._layer.close()
+            raise
 
     def _spawn_child(self) -> None:
         """
@@ -211,7 +228,17 @@ class Sandbox:
     ) -> None:
         """"""
 
-        self._close_child()
+        self.close()
+
+    def close(self) -> None:
+        """Stop the child, then the MCP server (reverse of `__init__`)."""
+
+        try:
+            self._close_child()
+        finally:
+            if self._layer is not None:
+                self._layer.close()
+                self._layer = None
 
     def _run_tool(self, call: ToolCall) -> ToolResult:
         """
