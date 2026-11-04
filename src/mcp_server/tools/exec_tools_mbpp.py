@@ -1,6 +1,6 @@
 import json
 import multiprocessing
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.constants import TOOL_TIMEOUT
 from src.mcp_server.tools.helpers import test_sequence
 
@@ -48,5 +48,5 @@ def run_tests(code: str, test_list: list[str]) -> str:
     return json.dumps(result)
 
 
-def register(mcp: MCPServer) -> None:
+def register(mcp: FastMCP) -> None:
     mcp.tool()(run_tests)

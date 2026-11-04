@@ -2,9 +2,9 @@ import os
 import asyncio
 from functools import wraps
 from contextlib import AsyncExitStack
-from mcp.shared.exceptions import MCPError
+from mcp.shared.exceptions import McpError as SdkMcpError
 from exceptiongroup import BaseExceptionGroup
-from httpx2 import TransportError, UnsupportedProtocol
+from httpx import TransportError, UnsupportedProtocol
 from mcp import Tool, ClientSession, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from mcp.client.stdio import stdio_client, get_default_environment
@@ -24,7 +24,7 @@ def get_tool_specs(mcp_tools: list[Tool]) -> list[ToolSpec]:
     spec_list: list[ToolSpec] = []
     for tool in mcp_tools:
         tool_spec = ToolSpec(name=tool.name, description=tool.description,
-                             input_schema=tool.input_schema)
+                             input_schema=tool.inputSchema)
         spec_list.append(tool_spec)
     return spec_list
 
@@ -48,7 +48,8 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
             if "Attempted to exit cancel scope in a different task" in str(e):
                 raise McpClientError(error_text) from e
             raise
-        except (OSError, TransportError, UnsupportedProtocol, MCPError) as e:
+        except (OSError, TransportError, UnsupportedProtocol,
+                SdkMcpError) as e:
             raise McpClientError(error_text) from e
     return safe_connect
 
@@ -117,7 +118,7 @@ class McpClient:
                 read, write = await stack.enter_async_context(context)
             else:
                 context = streamable_http_client(self.http_url)
-                read, write = await asyncio.wait_for(
+                read, write, _ = await asyncio.wait_for(
                     stack.enter_async_context(context),
                     timeout=MCP_CONNECT_TIMEOUT)
 
@@ -164,11 +165,11 @@ class McpClient:
                                 args: dict[Any, Any]) -> dict | None:
         server = self.get_session()
         output = await server.call_tool(name, args)
-        if output.is_error:
+        if output.isError:
             raise McpClientError("An error occurred while calling tool "
                                  f"{name} with args {args}.\n"
-                                 f"{output.structured_content}")
-        return output.structured_content
+                                 f"{output.structuredContent}")
+        return output.structuredContent
 
 
 async def main():

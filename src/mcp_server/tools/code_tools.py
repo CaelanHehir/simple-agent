@@ -3,7 +3,7 @@ import ast
 import jedi
 import glob
 from pathlib import Path
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.errors import McpToolError
 from src.mcp_server.tools.helpers import truncate_output
 
@@ -127,7 +127,7 @@ def find_references(name: str, filepath: str, line: int) -> str:
     return matches + "\n"
 
 
-def register(mcp: MCPServer) -> None:
+def register(mcp: FastMCP) -> None:
     mcp.tool()(search_code)
     mcp.tool()(search_function_or_class_definition_in_code)
     mcp.tool()(find_references)

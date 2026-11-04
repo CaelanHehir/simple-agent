@@ -10,6 +10,7 @@ from typing import Any, Mapping, Sequence, Callable, NoReturn
 from types import ModuleType, FunctionType
 from src.constants import RESERVED_BUILTIN_NAMES
 from src.sandbox.models import SandboxConfig, ToolSpec
+from src.sandbox.parent.manual import build_manual
 from src.errors import FinalAnswer, ToolError
 
 
@@ -302,5 +303,6 @@ def build_namespace(
 
     namespace["__builtins__"].update(added_builtins)
     namespace["__name__"] = "__main__"
+    namespace["sandbox_manual"] = build_manual(config, tools)
 
     return namespace, answer_storage

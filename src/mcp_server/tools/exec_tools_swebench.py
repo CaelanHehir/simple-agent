@@ -1,5 +1,5 @@
 import os
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.constants import TOOL_TIMEOUT
 from src.errors import McpError, McpToolError
 from src.mcp_server.tools.helpers import execute, truncate_output
@@ -91,7 +91,7 @@ def get_patch() -> str:
     return patch_result["stdout"]
 
 
-def register(mcp: MCPServer) -> None:
+def register(mcp: FastMCP) -> None:
     mcp.tool()(run_command)
     mcp.tool()(run_tests)
     mcp.tool()(get_patch)

@@ -5,7 +5,7 @@ import tempfile
 import subprocess
 from math import inf
 from pathlib import Path
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.errors import McpToolError
 from src.mcp_server.tools.helpers import truncate_output
 
@@ -136,7 +136,7 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
     os.replace(tmp_name, path)
 
 
-def register(mcp: MCPServer) -> None:
+def register(mcp: FastMCP) -> None:
     mcp.tool()(list_files)
     mcp.tool()(read_file)
     mcp.tool()(edit_file)

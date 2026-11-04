@@ -438,6 +438,14 @@ In order:
   both entries for the module itself). MBPP manual 1,761 → 1,103 chars, SWE-bench
   4,391 → 3,678. Rejected: stripping docstring sections by heuristics (fragile on
   unknown servers; the teammates' docstrings get fixed at the source instead).
+- **Manual also in the namespace as `sandbox_manual`** (2026-11-04; the exam's manual
+  test looks it up with `dir()`, i.e. the **globals**, not the builtins). The child
+  **builds it itself** with the same `build_manual(config, tools)`: it already has
+  both from argv (renamed specs), so no new transport. Rejected: argv (same data sent
+  twice; size was not the issue: the specs are bigger), an init message (protocol for
+  a computable string). The parent keeps `Sandbox.manual` for the orchestrator (built
+  before the spawn). Overwritable by the LLM's code: harmless, the real one is in the
+  system prompt.
 - **Callers never mutate `config` / `tools` after `Sandbox(...)`** (2026-11-02): a
   contract (stated in the `__init__` docstring), not enforced. `Sandbox` keeps the
   caller's objects (aliases); the manual, `_tool_names` and every respawn's argv rely on

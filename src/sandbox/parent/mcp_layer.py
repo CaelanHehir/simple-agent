@@ -3,6 +3,7 @@
 
 from anyio.from_thread import start_blocking_portal
 from contextlib import ExitStack
+from datetime import timedelta
 from mcp import Tool
 from mcp.types import CallToolResult, TextContent
 from functools import partial
@@ -18,7 +19,7 @@ def get_tool_specs(mcp_tools: list[Tool]) -> list[ToolSpec]:
     spec_list: list[ToolSpec] = []
     for tool in mcp_tools:
         tool_spec = ToolSpec(name=tool.name, description=tool.description,
-                             input_schema=tool.input_schema)
+                             input_schema=tool.inputSchema)
         spec_list.append(tool_spec)
     return spec_list
 
@@ -65,7 +66,8 @@ class McpLayer:
         result = self._portal.call(
             partial(
                 self._client.get_session().call_tool,
-                read_timeout_seconds=TOOL_CALL_TIMEOUT
+                # mcp 1.x: a timedelta (2.x took seconds)
+                read_timeout_seconds=timedelta(seconds=TOOL_CALL_TIMEOUT)
             ),
             name,
             args
@@ -83,7 +85,7 @@ class McpLayer:
                 texts.append(block.text)
         text = "\n".join(texts)
 
-        if result.is_error:
+        if result.isError:
             # the server's text only: no args (token budget)
             raise ToolError(
                 text or f"tool '{name}' failed without an error message"
