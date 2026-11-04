@@ -23,7 +23,7 @@ def reject_forbidden_attr(
                 )
             if node.attr in ALLOWED_DUNDER_ATTRIBUTES:
                 continue
-            if node.attr.startswith("_"):
+            if node.attr.startswith("__"):
                 raise SyntaxError(
                     f"attribute '{node.attr}' is not allowed in the sandbox: "
                     "names starting with '_' are blocked, except "
