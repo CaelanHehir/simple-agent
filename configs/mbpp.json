@@ -1,0 +1,37 @@
+{
+    "authorized_builtins": [
+        "bool", "int", "float", "complex", "str", "bytes", "bytearray",
+        "list", "tuple", "dict", "set", "frozenset", "range", "slice",
+        "abs", "divmod", "pow", "round", "sum", "min", "max",
+        "chr", "ord", "bin", "oct", "hex", "repr", "ascii", "format",
+        "len", "iter", "next", "enumerate", "zip", "map", "filter",
+        "sorted", "reversed", "all", "any",
+        "isinstance", "issubclass", "callable", "hash",
+        "print",
+        "__build_class__",
+        "Exception", "ArithmeticError", "AssertionError", "AttributeError",
+        "IndexError", "KeyError", "LookupError", "NameError",
+        "NotImplementedError", "OverflowError", "RecursionError",
+        "RuntimeError", "StopIteration", "TypeError", "ValueError",
+        "ZeroDivisionError"
+    ],
+    "authorized_imports": [
+        "math", "math.*",
+        "collections", "collections.*",
+        "itertools", "re", "json",
+        "typing", "typing.*",
+        "functools", "operator",
+        "heapq", "bisect", "copy",
+        "string", "random",
+        "datetime", "datetime.*",
+        "array", "cmath"
+    ],
+    "allowed_directories": [
+        "/testbed", "/tmp/agent"
+    ],
+    "max_execution_time_seconds": 30,
+    "max_memory_mb": 512,
+    "required_tools": [
+        "run_tests"
+    ]
+}
