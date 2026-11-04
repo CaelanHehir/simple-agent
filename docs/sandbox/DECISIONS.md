@@ -384,6 +384,23 @@ In order:
   never reads the tool list. Rejected: the orchestrator building it from the layer's list.
   **Built once at startup**: it depends only on config + specs, which a respawn reuses
   unchanged. Rejected: rebuilding on every request.
+- **Manual contents** (2026-11-03/04, item 13): read-only `Sandbox.manual` (a `str`
+  is immutable: no copy needed). **Sandbox part only**: the orchestrator owns the
+  intro and response format (rejected: `generate_manual(intro)`). Tools as **Python
+  signatures** (`schema_to_type`: JSON Schema → Python type, recursive; anything
+  unknown → `Any`, never a crash), Python names only, always `-> str` (the layer
+  returns text; rejected: the server's `outputSchema`, `list_files` would claim
+  `list[str]`). Defaults with `repr`; optional with no default → `= ...` (rejected:
+  `Optional[X]`, which means "may be None", not "may be omitted"). Rules: only those
+  that change the code (imports, dirs, time / memory, no network, no `open()` when
+  absent, JSON args, `str` results, `ToolError`, persistence, print to see).
+  Rejected: listing the builtins (long; `NameError` is self-explanatory).
+  **Terse on purpose** (2026-11-04): resent on every call, and the token budget is
+  cumulative → telegraphic rules, imports shown merged (`x` + `x.*` → `x.*` = "x and
+  its submodules"; a lone `x.*` marked "submodules only", since the config needs
+  both entries for the module itself). MBPP manual 1,761 → 1,103 chars, SWE-bench
+  4,391 → 3,678. Rejected: stripping docstring sections by heuristics (fragile on
+  unknown servers; the teammates' docstrings get fixed at the source instead).
 - **Callers never mutate `config` / `tools` after `Sandbox(...)`** (2026-11-02): a
   contract (stated in the `__init__` docstring), not enforced. `Sandbox` keeps the
   caller's objects (aliases); the manual, `_tool_names` and every respawn's argv rely on
@@ -410,6 +427,21 @@ In order:
   the agents; the CLI passes none (unknown server must work). Rejected: `benchmark=`
   mode (`Sandbox` would know the benchmarks, and a mode grows). Limit: names only, so
   `run_tests` can't tell an MBPP server from a SWE-bench one.
+  **Moved into `SandboxConfig.required_tools`** (2026-11-04): one config file per
+  benchmark (`configs/mbpp.json`, `configs/swebench.json`) describes the whole setup;
+  the `Sandbox` parameter and the two constants are gone; the CLI checks too when
+  given one of these files. **Default `[]`**, not a mandatory field: the template,
+  test configs and whatever config `exam_sandbox.sh` passes keep loading. Rejected:
+  a mandatory field (configs without it fail validation).
+- **Benchmark configs** (2026-11-04): same builtins, imports, limits; **same
+  `allowed_directories` in both** (the filesystem restriction applies whatever the
+  benchmark). A shorter MBPP manual comes from the config, not a `compact` flag.
+- **Manual rules printed only when they apply** (2026-11-04): `x.*` note only if a
+  `.*` entry exists; "no imports" when the list is empty. Files: no `open()` → "your
+  code cannot open files" and **no directories line** (the directories only matter to
+  the LLM's own code; tools run on the server); `open()` allowed → the directories (or
+  "no file access" if empty). Known gap: an allowed import that reaches files
+  (`pathlib`, `os`) isn't considered.
 - **Tool names checked in the parent, at startup** (`validate_tool_names`), before the
   child is spawned: not an identifier, hard keyword (`keyword.kwlist`; soft ones allowed),
   reserved (`final_answer`, `__import__`, authorized builtins, any `__` prefix), duplicate

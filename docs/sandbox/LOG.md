@@ -68,6 +68,16 @@ Where the sandbox stands and what's next. Start here.
   code (imports, dirs, time limit, `ToolError`). Parent-side name checks split out of
   `namespace.py` into `tool_names.py`; `test.py` deleted; package split into `child/`,
   `parent/`, `cli/` (all by Claude, on request). Startup tests + CLI rerun after.
+- **2026-11-04**: item 13: `schema_to_type` (recursion), `format_param`, `format_tool`
+  by hand, reviewed in rounds (crashes on bad shapes, `return` in a loop, dict
+  iteration); same shape guards added to `make_tool_fn`. `build_manual` by Claude, on
+  request; rendered against both servers. Left: wiring, tests, cleanup.
+  Token budget is cumulative (manual resent every call: ~75% of MBPP's 6k over 10
+  iterations) → `required_tools` into `SandboxConfig` (default `[]`), `configs/mbpp.json`
+  + `configs/swebench.json`, manual rules only when they apply (all by Claude, on
+  request). Manual compacted: terse wording + `_compact_imports` (by Claude, on
+  request): MBPP 440 → 275 tokens. Manual wired into `Sandbox` by hand (read-only
+  `manual` property, built once).
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -89,7 +99,7 @@ Orchestrator imports: `src.sandbox.parent.sandbox.Sandbox`, `src.sandbox.loader`
 | `parent/` | `sandbox.py` | `Sandbox`: owns the `McpLayer`, required tools + renaming, spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` (server name via `_server_names`), `close()` |
 | | `mcp_layer.py` | `McpLayer` (item 10): portal + client, `tools`, `call(name, args) -> str` |
 | | `tool_names.py` | `sanitize_tool_name`, `assign_python_names`, `check_required_tools`, `validate_tool_names` |
-| | `manual.py` | sandbox manual builder (item 13, in progress) |
+| | `manual.py` | `build_manual(config, tools)` → `Sandbox.manual` (rules, tools as Python signatures, `final_answer`) |
 | `cli/` | `main.py` | `uv run sandbox`: args, config, builds the `Sandbox` (startup errors → `[MCPERROR]` / `[CONFIGERROR]`) |
 | | `args.py` | argparse, `--mcp-stdio` / `--mcp-server` validation |
 | | `repl.py` | interactive REPL on a ready `Sandbox` |
@@ -100,7 +110,7 @@ Teammates' code (not ours): `src/mcp_server/` (servers, tools, `McpClient`),
 **Works:** config + validation, import allowlist, restricted builtins, `final_answer`,
 LLM tracebacks, soft + hard timeout (partial stdout kept), child death → respawn, Ctrl-C,
 tool-call round trip, real MCP tools over stdio (`McpLayer`).
-**Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits, sandbox manual.
+**Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits.
 
 ## Next
 1. **Item 19:** tests only.
@@ -108,5 +118,6 @@ tool-call round trip, real MCP tools over stdio (`McpLayer`).
 3. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
 4. **Item 13:** sandbox manual (needs 18–20 settled).
 5. **Tell the team:** the chehir list in `TODO.md` item 10 (env allowlist first), new
-   `Sandbox` API (`from src.sandbox.parent.sandbox import Sandbox`, `mcp_server=` list / URL, `required_tools=MBPP_REQUIRED_TOOLS` /
-   `SWEBENCH_REQUIRED_TOOLS`, no `McpLayer` on their side), catch `SandboxError` per task, `ToolError` in the LLM's code.
+   `Sandbox` API (`from src.sandbox.parent.sandbox import Sandbox`, `mcp_server=` list / URL, config from
+   `configs/mbpp.json` / `configs/swebench.json` via `load_sandbox_config`, no
+   `McpLayer` on their side), catch `SandboxError` per task, `ToolError` in the LLM's code.
