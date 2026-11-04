@@ -27,3 +27,28 @@ PROTOCOL_ERROR_EXIT_CODE = 70
 
 # names build_namespace installs itself: no MCP tool may take them
 RESERVED_BUILTIN_NAMES = frozenset({"final_answer", "__import__", "ToolError"})
+
+# SANDBOX AST CHECK (item 16): a speed bump, the process limits are the wall
+# exceptions to the "no attribute starting with `_`" rule: each returns data,
+# or an object whose next step towards an escape is still blocked
+ALLOWED_DUNDER_ATTRIBUTES = frozenset({
+    "__init__",      # super().__init__(...)
+    "__name__",
+    "__qualname__",
+    "__doc__",
+    "__module__",
+})
+# attributes without a leading `_` that reach a frame (and from it the
+# trusted code's globals), or move along the stack once there
+FORBIDDEN_ATTRIBUTES = frozenset({
+    # generators, coroutines, async generators: entry points
+    "gi_frame", "gi_code", "gi_yieldfrom",
+    "cr_frame", "cr_code", "cr_await",
+    "ag_frame", "ag_code", "ag_await",
+    # tracebacks: entry points
+    "tb_frame", "tb_next",
+    # frames: moving along the stack, and what they hold
+    "f_back", "f_globals", "f_locals", "f_builtins", "f_code",
+    # closure cells (reached through __closure__, blocked twice)
+    "cell_contents",
+})

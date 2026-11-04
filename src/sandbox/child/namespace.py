@@ -187,10 +187,9 @@ def build_namespace(
                     "the names you need explicitly."
                 )
             parent = import_module(name)
-            if parent.__spec__ is not None:
-                is_package = (
-                    parent.__spec__.submodule_search_locations is not None
-                    )
+            # only packages have `__path__` (doesn't depend on `__spec__`,
+            # which can be None): find_spec on a non-package's child raises
+            is_package = hasattr(parent, "__path__")
             for item in fromlist:
                 full_name = name + "." + item
                 if is_package and find_spec(full_name):
@@ -240,5 +239,6 @@ def build_namespace(
         )
 
     namespace["__builtins__"].update(added_builtins)
+    namespace["__name__"] = "__main__"
 
     return namespace, answer_storage
