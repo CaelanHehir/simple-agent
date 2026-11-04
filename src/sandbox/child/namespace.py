@@ -47,8 +47,14 @@ def make_tool_fn(
     """
     """
 
-    params = list(schema.get("properties", {}).keys())
+    properties = schema.get("properties", {})
+    if isinstance(properties, dict):
+        params = list(properties.keys())
+    else:
+        params = []
     required = schema.get("required", [])
+    if not isinstance(required, list):
+        required = []
 
     def wrapper(*args: Any, **kwargs: Any) -> str:
         """

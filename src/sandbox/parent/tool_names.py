@@ -31,8 +31,8 @@ def sanitize_tool_name(tool_name: str) -> str:
 
 
 def assign_python_names(
-        tools: list[ToolSpec],
-        config: SandboxConfig
+    tools: list[ToolSpec],
+    config: SandboxConfig
 ) -> tuple[list[ToolSpec], dict[str, str]]:
     """Give every tool a callable Python name.
 
@@ -62,12 +62,12 @@ def assign_python_names(
 
 
 def check_required_tools(
-        tools: list[ToolSpec],
-        required: frozenset[str]
+    tools: list[ToolSpec],
+    required: list[str]
 ) -> None:
     """Raise ConfigError listing every required server name not exposed."""
 
-    missing = required - {tool.name for tool in tools}
+    missing = set(required) - {tool.name for tool in tools}
     if missing:
         names = ", ".join(f"'{name}'" for name in sorted(missing))
         raise ConfigError(
@@ -76,8 +76,8 @@ def check_required_tools(
 
 
 def validate_tool_names(
-        tools: list[ToolSpec],
-        config: SandboxConfig
+    tools: list[ToolSpec],
+    config: SandboxConfig
 ) -> None:
     """
     """
