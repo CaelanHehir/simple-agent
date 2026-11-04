@@ -118,9 +118,13 @@ class McpClient:
                 read, write = await stack.enter_async_context(context)
             else:
                 context = streamable_http_client(self.http_url)
-                read, write, _ = await asyncio.wait_for(
-                    stack.enter_async_context(context),
-                    timeout=MCP_CONNECT_TIMEOUT)
+                # No asyncio.wait_for here: on 3.10 it runs its argument in a
+                # new task, so the transport's anyio task group would be
+                # entered in that task and exited by close() in another one
+                # ("Attempted to exit cancel scope in a different task").
+                # Entering does no network I/O anyway: the timeout that
+                # matters is the one on session.initialize() below.
+                read, write, _ = await stack.enter_async_context(context)
 
             session_instance = ClientSession(read, write)
             session = await stack.enter_async_context(session_instance)
