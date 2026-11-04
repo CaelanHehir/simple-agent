@@ -78,6 +78,13 @@ Where the sandbox stands and what's next. Start here.
   request). Manual compacted: terse wording + `_compact_imports` (by Claude, on
   request): MBPP 440 → 275 tokens. Manual wired into `Sandbox` by hand (read-only
   `manual` property, built once).
+  Item 16: escapes reproduced by hand (`print.__self__`, `final_answer.__globals__`,
+  traceback walk), then generator / coroutine walks (no dunder), `operator.attrgetter`,
+  `typing.sys`. AST check on attributes (`child/ast_check.py` by hand; constants,
+  messages, `SyntaxError` location by Claude) wired into `execute()` (parse → check →
+  compile the tree, by hand). Found: classes never worked (`__name__` missing, fixed by
+  hand), `super` not a builtin. Item 15: filtered module copies (`filter_module` by
+  hand, path relinking by Claude); `is_package` unbound fixed (by Claude).
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -94,8 +101,9 @@ Orchestrator imports: `src.sandbox.parent.sandbox.Sandbox`, `src.sandbox.loader`
 | | `loader.py` | `load_sandbox_config` (CLI and orchestrator) |
 | | `../errors.py`, `../constants.py` | exceptions; bounds, grace periods, exit codes (shared files) |
 | `child/` | `__main__.py` | entry point: config from argv, signal handlers, main loop |
-| | `worker.py` | `SandboxWorker`: `execute()`, tracebacks, timers, tool proxies |
-| | `namespace.py` | `build_namespace`: builtins, `safe_import`, `final_answer`, tool wrappers (`make_tool_fn`, `describe_unsendable`) |
+| | `worker.py` | `SandboxWorker`: `execute()` (parse → AST check → compile), tracebacks, timers, tool proxies |
+| | `namespace.py` | `build_namespace`: builtins, `safe_import` (filtered module copies), `final_answer`, tool wrappers (`make_tool_fn`, `describe_unsendable`) |
+| | `ast_check.py` | `reject_forbidden_attr`: forbidden attributes → `SyntaxError` with location |
 | `parent/` | `sandbox.py` | `Sandbox`: owns the `McpLayer`, required tools + renaming, spawn/respawn, `execute()`, hard timer, `_run_tool` → `call_fn` (server name via `_server_names`), `close()` |
 | | `mcp_layer.py` | `McpLayer` (item 10): portal + client, `tools`, `call(name, args) -> str` |
 | | `tool_names.py` | `sanitize_tool_name`, `assign_python_names`, `check_required_tools`, `validate_tool_names` |
@@ -113,11 +121,14 @@ tool-call round trip, real MCP tools over stdio (`McpLayer`).
 **Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits.
 
 ## Next
-1. **Item 19:** tests only.
-2. **Item 20:** tests only.
-3. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
-4. **Item 13:** sandbox manual (needs 18–20 settled).
-5. **Tell the team:** the chehir list in `TODO.md` item 10 (env allowlist first), new
+1. **Item 16 end:** `super` & co. in the builtins, `operator` decision, attack tests.
+2. **Item 14:** audit hooks (next layer: catches `attrgetter` and what we missed).
+3. **Tests:** items 19, 20, 13, 15 (stale-copy case).
+4. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
+5. **Tell the team:** SWE-bench agent prompt must say "finish with
+   `final_answer(get_patch())`" (benchmark text: the orchestrator's, not the manual;
+   `get_patch()` failing raises `ToolError` before `final_answer`: who handles it?);
+   the chehir list in `TODO.md` item 10 (env allowlist first), new
    `Sandbox` API (`from src.sandbox.parent.sandbox import Sandbox`, `mcp_server=` list / URL, config from
    `configs/mbpp.json` / `configs/swebench.json` via `load_sandbox_config`, no
    `McpLayer` on their side), catch `SandboxError` per task, `ToolError` in the LLM's code.

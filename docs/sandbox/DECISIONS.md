@@ -46,6 +46,34 @@ refer to `TODO.md`.
   everywhere. Rule: **no re-exports in `src/sandbox/__init__.py`** (the child imports
   it: re-exporting `Sandbox` would load the MCP SDK next to the LLM's code); checked:
   importing `child` loads nothing from `parent/`, `cli/`, `mcp`, `anyio`.
+- **AST check on attributes** (item 16, 2026-11-04): a speed bump for the obvious
+  chains, not a wall (frames above `exec` always hold the real builtins; can't be cut in
+  pure Python). Rejects attributes starting with `__` (dunders + mangled names) except
+  `ALLOWED_DUNDER_ATTRIBUTES` (harmless ones, for `super().__init__`), plus
+  `FORBIDDEN_ATTRIBUTES` (frame entry points without `_`: `gi_frame`, `tb_frame`...).
+  Order: forbidden → allowed → `_` (deny wins: a name added to both sets by mistake
+  fails closed).
+  **Constants, not config:** they are the security policy, a JSON file must not loosen
+  them. Not covered (strings, not attributes): `operator.attrgetter`,
+  `typing.get_type_hints` (`eval`), `str.format` (read-only, accepted). No check on
+  `ast.Name`: a bare name only reaches what the namespace holds on purpose, and a `_`
+  rule there breaks `for _ in`, `__name__`. Not on `ast.ImportFrom`: `safe_import`
+  already refuses `from random import _os`. A broken invariant (unexpected root node)
+  raises `TypeError` outside the `except`: child dies, loud, code not run.
+  **`__`, not `_`** (2026-11-04): a single `_` rejected `self._x`, the usual private
+  attribute in LLM classes (an iteration lost per class). Private *modules*
+  (`random._os`) are dropped by the filtered copies; private non-module attributes of
+  the allowed modules give no way out without a dunder. Cost: one layer less on them.
+- **Filtered module copies** (item 15, 2026-11-04): `safe_import` never returns a real
+  module, but a `ModuleType` copy without the module attributes the allowlist refuses
+  (`typing.sys`, `json.codecs`); allowed ones replaced by their own copy (recursive).
+  Same rule as the `from x import mod` check, applied to attribute access. Cache (real →
+  copy, local to `build_namespace`), registered before recursing: cycles, one copy per
+  module. Copies are snapshots: every import relinks the dotted path + `fromlist`
+  submodules on the copies, else a later `import x.y` is missing (`AttributeError`)
+  and `from x import y` falls back to the **real** `sys.modules["x.y"]`. Rejected: a
+  smaller allowlist (doesn't scale: `re` → `enum` → `sys`); audit hooks alone (item 14,
+  still planned as the next layer).
 
 ## Packaging
 - **`src` is the installed package** (2026-10-30): non-standard (`src/` is usually a
@@ -93,6 +121,15 @@ refer to `TODO.md`.
 - `sandbox_template.json` mirrors the defaults; test configs use visibly different values
   (invalid ones live in `tests/`).
 - `authorized_builtins` lives in `SandboxConfig` (validated against `builtins`).
+- **Class and introspection builtins in by default** (2026-11-04): `object`, `super`,
+  `property`, `staticmethod`, `classmethod` (LLM classes), `type`, `dir` (the exam's
+  builtins and persistence tests use them). Safe once the AST check blocks every
+  dunder on what they return (`type(x).__subclasses__`); `int.mro()[-1]` gave `object`
+  anyway. Still out: `getattr`, `setattr`, `delattr`, `vars`, `globals`, `locals`,
+  `eval`, `exec`, `compile`, `open` (strings → attributes / code the AST never sees).
+  Exceptions the sandbox itself raises are catchable by name: `ImportError`,
+  `ModuleNotFoundError`, `MemoryError`, `TimeoutError`, `OSError`, `FileNotFoundError`,
+  `PermissionError` (an `except ImportError:` was a `NameError` that ended the script).
 
 ## Imports (`safe_import`)
 In order:
