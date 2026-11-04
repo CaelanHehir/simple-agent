@@ -57,17 +57,20 @@ class SandboxConfig(SandboxModel):
         "len", "iter", "next", "enumerate", "zip", "map", "filter",
         "sorted", "reversed", "all", "any",
         # introspection (safe subset)
-        "isinstance", "issubclass", "callable", "hash",
+        "isinstance", "issubclass", "callable", "hash", "type", "dir",
         # output
         "print",
-        # needed by the `class` statement
-        "__build_class__",
+        # needed by the `class` statement, and common in class bodies
+        "__build_class__", "object", "super",
+        "property", "staticmethod", "classmethod",
         # exceptions the code may raise or catch
         "Exception", "ArithmeticError", "AssertionError", "AttributeError",
         "IndexError", "KeyError", "LookupError", "NameError",
         "NotImplementedError", "OverflowError", "RecursionError",
         "RuntimeError", "StopIteration", "TypeError", "ValueError",
         "ZeroDivisionError",
+        "ImportError", "ModuleNotFoundError", "MemoryError", "TimeoutError",
+        "OSError", "FileNotFoundError", "PermissionError",
     ])
     authorized_imports: list[str] = Field(default_factory=lambda: [
         "math", "math.*",

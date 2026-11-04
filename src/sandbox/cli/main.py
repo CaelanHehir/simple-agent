@@ -7,6 +7,7 @@ from src.errors import ConfigError
 from src.sandbox.cli.repl import repl_interface
 from src.sandbox.models import SandboxConfig
 from src.sandbox.cli.args import build_arg_parser
+from src.sandbox.cli.script import run_script
 from src.sandbox.loader import load_sandbox_config
 from src.sandbox.parent.sandbox import Sandbox
 from src.errors import McpClientError
@@ -55,7 +56,10 @@ def main() -> None:
         print(f"\n[CONFIGERROR] {e}\n", file=sys.stderr)
         sys.exit(1)
 
-    repl_interface(sandbox)
+    if sys.stdin.isatty():
+        repl_interface(sandbox)
+    else:
+        run_script(sandbox)
 
 
 if __name__ == "__main__":

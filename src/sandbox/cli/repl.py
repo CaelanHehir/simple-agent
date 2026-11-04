@@ -25,6 +25,16 @@ def print_exec_result(result: ExecutionResult, verbose: bool = True) -> None:
     print("".join(to_print))
 
 
+def _only_blank_or_comments(lines: list[str]) -> bool:
+    """True if no line holds code. `codeop` compiles such a source as
+    `pass`, but sending the raw text would be a SyntaxError in the child's
+    "single" mode: like Python's REPL, nothing to run."""
+
+    return all(
+        not line.strip() or line.lstrip().startswith("#") for line in lines
+    )
+
+
 def repl_interface(sandbox: Sandbox) -> None:
     """
     """
@@ -43,6 +53,9 @@ def repl_interface(sandbox: Sandbox) -> None:
                     if user_input == "exit":
                         break
                     buffer.append(user_input)
+                    if _only_blank_or_comments(buffer):
+                        buffer = []
+                        continue
                     try:
                         code_obj = codeop.compile_command("\n".join(buffer))
                         if code_obj is None:
