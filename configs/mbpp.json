@@ -6,14 +6,17 @@
         "chr", "ord", "bin", "oct", "hex", "repr", "ascii", "format",
         "len", "iter", "next", "enumerate", "zip", "map", "filter",
         "sorted", "reversed", "all", "any",
-        "isinstance", "issubclass", "callable", "hash",
+        "isinstance", "issubclass", "callable", "hash", "type", "dir",
         "print",
-        "__build_class__",
+        "__build_class__", "object", "super",
+        "property", "staticmethod", "classmethod",
         "Exception", "ArithmeticError", "AssertionError", "AttributeError",
         "IndexError", "KeyError", "LookupError", "NameError",
         "NotImplementedError", "OverflowError", "RecursionError",
         "RuntimeError", "StopIteration", "TypeError", "ValueError",
-        "ZeroDivisionError"
+        "ZeroDivisionError",
+        "ImportError", "ModuleNotFoundError", "MemoryError", "TimeoutError",
+        "OSError", "FileNotFoundError", "PermissionError"
     ],
     "authorized_imports": [
         "math", "math.*",
