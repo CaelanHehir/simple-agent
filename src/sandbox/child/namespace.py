@@ -3,6 +3,7 @@
 
 import builtins
 import json
+import sys
 from importlib import import_module
 from importlib.util import find_spec
 from typing import Any, Mapping, Sequence, Callable, NoReturn
@@ -159,6 +160,64 @@ def build_namespace(
 
         return False
 
+    # real module -> its filtered copy: one copy per module for the child's
+    # life (`import x` twice = same object), and breaks cycles between modules
+    filtered_modules: dict[ModuleType, ModuleType] = {}
+
+    def filter_module(module: ModuleType) -> ModuleType:
+        """Return a copy of `module` without the modules it holds as
+        attributes that aren't in the allowlist (`typing.sys`); allowed ones
+        are replaced by their own filtered copy. Cached in
+        `filtered_modules`, registered before recursing (cycles)."""
+
+        if module in filtered_modules:
+            return filtered_modules[module]
+        new_module = ModuleType(module.__name__, module.__doc__)
+        filtered_modules[module] = new_module
+        for name, value in vars(module).items():
+            if isinstance(value, ModuleType):
+                if not check_auth_import(value.__name__):
+                    continue
+                value = filter_module(value)
+            setattr(new_module, name, value)
+
+        return new_module
+
+    def link_import_path(name: str, fromlist: Sequence[str] | None) -> None:
+        """Keep the cached copies in step with the real modules after an
+        import: each module on the dotted path (`a`, `a.b`, `a.b.c`) and
+        each submodule pulled in by `fromlist` is set on its parent's copy.
+        A copy is a snapshot: without this, a submodule loaded after its
+        parent was first copied is missing from it (`AttributeError`), and
+        `from a import b` falls back to `sys.modules["a.b"]`, the real,
+        unfiltered module."""
+
+        parts = name.split(".")
+        children = [".".join(parts[:i]) for i in range(2, len(parts) + 1)]
+        children += [f"{name}.{item}" for item in fromlist or ()]
+
+        for child_name in children:
+            parent_name, _, attr = child_name.rpartition(".")
+            real_parent = sys.modules.get(parent_name)
+            real_child = sys.modules.get(child_name)
+            # mirror the real parent: a package can shadow a submodule with
+            # another object of the same name
+            if getattr(real_parent, attr, None) is not real_child:
+                continue
+            # not a loaded submodule (a plain `fromlist` attribute), or one
+            # the allowlist refuses (same rule as `filter_module`). After
+            # the `is not` above for mypy: it narrows `real_child` to the
+            # getattr's type
+            if not isinstance(real_parent, ModuleType):
+                continue
+            if not isinstance(real_child, ModuleType):
+                continue
+            if not check_auth_import(child_name):
+                continue
+            setattr(
+                filter_module(real_parent), attr, filter_module(real_child)
+            )
+
     # safe import replacement
     def safe_import(
             name: str,
@@ -210,8 +269,11 @@ def build_namespace(
                     )
 
         module = builtins.__import__(name, globals, locals, fromlist, level)
+        link_import_path(name, fromlist)
 
-        return module
+        # `module` is the top package (empty `fromlist`) or the leaf
+        # (`from ... import`): its copy is now linked either way
+        return filter_module(module)
 
     added_builtins["__import__"] = safe_import
 
