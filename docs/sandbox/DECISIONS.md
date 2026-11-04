@@ -302,7 +302,10 @@ In order:
   domain; the child has no network). In the child, each tool is a **proxy wrapper** that
   sends a `ToolCall` and blocks until the `ToolResult`.
 - **Wrappers live in `namespace["__builtins__"]`**, like `final_answer`: `read_file = 3`
-  only *shadows* the tool, `del read_file` brings it back.
+  only *shadows* the tool, `del read_file` brings it back. **Also globals** (2026-11-04):
+  `dir()` lists globals only, and every exam MCP test finds tools with `tool in dir()`
+  (`final_answer` too). Both places: visible to `dir()`, and the builtins entry is
+  still the fallback after `read_file = 3; del read_file`.
 - Tools are discovered at runtime; wrappers and the sandbox manual come from the same
   schema. MCP tools run outside the sandbox.
 - **Contract** (2026-10-31): `Sandbox(config, call_fn=None, tools=None)`. **Data and

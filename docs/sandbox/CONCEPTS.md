@@ -326,6 +326,10 @@ design choices (those are in `DECISIONS.md`).
   (`aclose()`).
 - **anyio task groups** (used by the MCP SDK) must be exited by the **same task** that
   entered them, or `RuntimeError: Attempted to exit cancel scope in a different task`.
+  Classic trap (our HTTP `close()` bug): `asyncio.wait_for(coro)` on 3.10 runs `coro`
+  **in a new task**, so `wait_for(stack.enter_async_context(...))` enters the scope in
+  a throwaway task and the later `aclose()` exits it from another. Put the timeout on
+  a call that opens nothing lasting (`initialize()`), not on entering a context.
 - `asyncio.Queue` is not thread-safe: feed it from another thread with
   `loop.call_soon_threadsafe`; `asyncio.run_coroutine_threadsafe` submits work to a loop
   running in another thread.
