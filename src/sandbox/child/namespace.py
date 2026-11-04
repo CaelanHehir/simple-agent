@@ -144,6 +144,10 @@ def build_namespace(
             description=tool.description
         )
         namespace["__builtins__"][tool_fn.__name__] = tool_fn
+        # also a global: `dir()` (what code, and the exam, uses to find the
+        # tools) lists globals only. The builtins entry stays as the
+        # fallback: `read_file = 3; del read_file` brings the tool back
+        namespace[tool_fn.__name__] = tool_fn
 
     # import helper
     def check_auth_import(name: str) -> bool:
@@ -303,6 +307,8 @@ def build_namespace(
 
     namespace["__builtins__"].update(added_builtins)
     namespace["__name__"] = "__main__"
+    # global too, like the tools (`'final_answer' in dir()`)
+    namespace["final_answer"] = final_answer
     namespace["sandbox_manual"] = build_manual(config, tools)
 
     return namespace, answer_storage
