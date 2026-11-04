@@ -26,8 +26,7 @@ def list_files(directory: str, pattern: str) -> list[str]:
     path = Path(directory)
     matches = glob.glob(pattern, root_dir=path)
     if not matches:
-        tool_used = f"list_files('{directory}', '{pattern}')"
-        raise McpToolError(tool_used, "No matching files were found.")
+        return []
     found = [f"{path}/{f}" for f in matches]
     return found
 
