@@ -50,7 +50,7 @@ Creating an AI agent from scratch was quite the undertaking. None of us had work
 - [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/pdf/2210.03629)
 - [Python: Create a ReAct Agent from Scratch · YouTube](https://www.youtube.com/watch?v=hKVhRA9kfeM)
 - [A practical guide to building agents | OpenAI](https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/)
-- [Agent Harness explained in 8min... · YouTube](https://www.youtube.com/watch?v=1a1VXDdIyrk)
+- [Agent Harness explained in 8min · YouTube](https://www.youtube.com/watch?v=1a1VXDdIyrk)
 - [Generative Agents: Interactive Simulacra of Human Behavior](https://arxiv.org/pdf/2304.03442)
 
 #### MCP:
@@ -80,6 +80,19 @@ Creating an AI agent from scratch was quite the undertaking. None of us had work
 - [Introducing smolagents: simple agents that write actions in code](https://huggingface.co/blog/smolagents)
 - [agents.py - huggingface/smolagents · GitHub (an example of a sandboxed agent)](https://github.com/huggingface/smolagents/blob/main/src/smolagents/agents.py)
 
+
+### Documentation
+
+#### Project Management
+Given the large scale of the project, and that our group was composed of three people, we deemed it important to focus on project management before writing any code. Using GitHub projects, we separated the project into 9 Milestones and 58 issues. We then input these into a Kanban board and Roadmap, assigned at least one team member to each task, and set estimated dates and durations for each issue.
+
+The point of the roadmap was not necessarily to set deadlines, but rather show the order in which tasks needed to be completed. The dates were updated as we worked to reflect the real start and end dates, rather than the estimations. The inial project management drafts are in the `docs` folder if you'd like to criticize them:
+- [ISSUES.md](docs/ISSUES.md)
+- [REQUIREMENTD.md](docs/REQUIREMENTS.md)
+
+#### Technical Documentation
+Blablabla sandbox, mcp server, orchestrator blablabla
+
 ---
 
 ### AI Usage
@@ -88,3 +101,4 @@ Throughout our work on this project, we tried to maintain a mature use of AI in 
 - Getting examples on how to use libraries we hadn't encountered before 
 - Advice on how to fix certain bugs
 - Having it evaluate our plans
+- Drafting the project documentation files
