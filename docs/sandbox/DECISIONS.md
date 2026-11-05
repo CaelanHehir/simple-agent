@@ -234,6 +234,23 @@ In order:
   run continues): an uncaught crash fails the evaluation. Rejected: retrying the
   respawn (same environment, same failure).
 
+## Memory (item 17, 2026-11-04, done 2026-11-05)
+- **`RLIMIT_AS`**: exceeding it fails `mmap` / `brk`, giving a catchable `MemoryError`
+  (what `test_memory.py` expects). Rejected: `RLIMIT_RSS` (ignored by modern Linux).
+- **Hard = soft, set once** in the child after startup imports, before the main loop.
+  Kept for the child's whole life (respawned children set it again). Rejected: lowering
+  it around each `execute()` (a liftable limit is liftable by the LLM's code too); a fresh
+  child per step (the namespace can't be exported: live objects, unpickling runs code).
+- **`max_memory_mb` = the LLM code's budget**: limit = measured baseline +
+  `max_memory_mb`. Rejected: `max_memory_mb` as the raw total (the baseline eats an
+  unknown share of it). Baseline = `VmSize` after startup imports + init; modules the
+  LLM imports later count against its budget (else they're free memory).
+- **Enforced on Linux only** (check "is Linux", so an unknown OS gets the warning, not a
+  silent pass). Elsewhere: no limit, "memory usage restrictions are not active" on
+  **stderr** at startup, before any child (stdout is program output). `RLIMIT_AS` is
+  barely enforced on macOS; agent runs happen on Linux / Docker.
+- **Baseline or limit can't be set → child fails to start** (`Ready(error=...)`).
+
 ## Timeout
 - **Two timers:** soft in the child, hard in the parent. MCP waiting time counts for
   **neither** (both pause during a tool call).

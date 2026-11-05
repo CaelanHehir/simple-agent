@@ -85,6 +85,22 @@ Where the sandbox stands and what's next. Start here.
   compile the tree, by hand). Found: classes never worked (`__name__` missing, fixed by
   hand), `super` not a builtin. Item 15: filtered module copies (`filter_module` by
   hand, path relinking by Claude); `is_package` unbound fixed (by Claude).
+  AST rule narrowed to `__` (by hand). Builtins: class names, `type`, `dir`, the
+  exceptions the sandbox raises (by Claude, on request). **`exam_sandbox.sh` run:**
+  PASS = only a final marker (read the `FAIL:` lines). Fixes: REPL skips blank /
+  comment lines; piped stdin → `cli/script.py`, one step per top-level statement
+  (the tests assume REPL semantics); manual also in the namespace as `sandbox_manual`
+  (child builds it, `main` wired by hand); tools + `final_answer` also globals
+  (`dir()`); branch `sandbox_mcp_fastmcp`: mcp 2.x → 1.30 (the exam's server needs
+  `mcp.server.fastmcp`), `spawn` for MBPP `run_tests`, HTTP `close()` fix (all by
+  Claude, on request, logged for chehir). `/testbed` vs `TESTBED_PATH` →
+  `docs/testbed_environment.md`. `make linux_test_container` (Docker, git set up):
+  the exam runs fully on Linux.
+- **2026-11-05**: item 17, memory: `RLIMIT_AS`, hard = soft, set once in
+  `child/__main__.py` before `Ready`; limit = measured `VmSize` baseline (35,148 KiB) +
+  `max_memory_mb`; Linux only, warning elsewhere. `_set_memory_restrictions` by hand
+  (`for ... else`, narrow `try`). A debug `print` on the child's stdout broke `Ready`
+  (protocol channel). `test_memory.py` passes in Docker.
 
 ## Code map
 Branch `sandbox_mcp` (= `sandbox` + teammates' `mcp-server`). Packaging: `src` is the
@@ -111,24 +127,26 @@ Orchestrator imports: `src.sandbox.parent.sandbox.Sandbox`, `src.sandbox.loader`
 | `cli/` | `main.py` | `uv run sandbox`: args, config, builds the `Sandbox` (startup errors → `[MCPERROR]` / `[CONFIGERROR]`) |
 | | `args.py` | argparse, `--mcp-stdio` / `--mcp-server` validation |
 | | `repl.py` | interactive REPL on a ready `Sandbox` |
+| | `script.py` | piped stdin: one step per top-level statement (`ast`), exit code |
 
 Teammates' code (not ours): `src/mcp_server/` (servers, tools, `McpClient`),
 `mcp_tools_*.py` at the root, `src/errors.py`, `src/constants.py`.
 
 **Works:** config + validation, import allowlist, restricted builtins, `final_answer`,
 LLM tracebacks, soft + hard timeout (partial stdout kept), child death → respawn, Ctrl-C,
-tool-call round trip, real MCP tools over stdio (`McpLayer`).
-**Not yet:** MCP over HTTP (chehir's fix), filesystem, network, memory limits.
+tool-call round trip, real MCP tools over stdio (`McpLayer`), memory limit (Linux).
+**Not yet:** MCP over HTTP (chehir's fix), filesystem, network.
 
 ## Next
-1. **Item 16 end:** `super` & co. in the builtins, `operator` decision, attack tests.
-2. **Item 14:** audit hooks (next layer: catches `attrgetter` and what we missed).
-3. **Tests:** items 19, 20, 13, 15 (stale-copy case).
-4. **Item 18 end:** clearer timeout / dead-server messages in `McpLayer.call`.
-5. **Tell the team:** SWE-bench agent prompt must say "finish with
-   `final_answer(get_patch())`" (benchmark text: the orchestrator's, not the manual;
-   `get_patch()` failing raises `ToolError` before `final_answer`: who handles it?);
-   the chehir list in `TODO.md` item 10 (env allowlist first), new
-   `Sandbox` API (`from src.sandbox.parent.sandbox import Sandbox`, `mcp_server=` list / URL, config from
-   `configs/mbpp.json` / `configs/swebench.json` via `load_sandbox_config`, no
-   `McpLayer` on their side), catch `SandboxError` per task, `ToolError` in the LLM's code.
+1. **Full exam in `make linux_test_container`**: read the `FAIL:` lines of every test.
+2. **Memory leftovers** (`TODO.md` item 17): warning moved to the parent, chaining,
+   `MemoryError` mid-import test.
+3. **Files + network (items 14 + 17):** audit hook in the child (log first, then
+   policy; process-creation events too).
+4. **Tell chehir:** `docs/testbed_environment.md`, the fixes on `sandbox_mcp_fastmcp`
+   (merge), list in `TODO.md` item 23; plus the older list (item 10) and the
+   orchestrator points (new `Sandbox` API, `final_answer(get_patch())`, `SandboxError`
+   per task, `ToolError` in the LLM's code).
+5. **Small:** move `manual.py` to `src/sandbox/`, `.PHONY` on one line, `list_files` leftovers (F841, docstring), REPL
+   pending block at EOF, `operator.attrgetter` decision.
+6. **Tests:** attack snippets (item 16), items 19, 20, 13, 15.
