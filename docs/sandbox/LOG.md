@@ -138,11 +138,13 @@ tool-call round trip, real MCP tools over stdio (`McpLayer`), memory limit (Linu
 **Not yet:** MCP over HTTP (chehir's fix), filesystem, network.
 
 ## Next
-1. **Full exam in `make linux_test_container`**: read the `FAIL:` lines of every test.
-2. **Memory leftovers** (`TODO.md` item 17): warning moved to the parent, chaining,
-   `MemoryError` mid-import test.
-3. **Files + network (items 14 + 17):** audit hook in the child (log first, then
-   policy; process-creation events too).
+1. **Item 14, audit hook:** PEP 578 + the audit events table; log events first, then
+   policy (`open`, `socket.connect`, `subprocess.Popen`, imports).
+2. **Files, then network (item 17)** on that hook: path allowlist via `realpath`,
+   network blocked even if a config allows `socket` / `urllib`.
+3. **Output size limit (item 22)**, then the tests (item 16 attacks, 19, 20, 21, 13, 15).
+   Fillers: memory leftovers (item 17), item 16 decisions. Exam runs: repo root,
+   `--student-path .`, inside `make linux_test_container`.
 4. **Tell chehir:** `docs/testbed_environment.md`, the fixes on `sandbox_mcp_fastmcp`
    (merge), list in `TODO.md` item 23; plus the older list (item 10) and the
    orchestrator points (new `Sandbox` API, `final_answer(get_patch())`, `SandboxError`
