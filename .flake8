@@ -7,3 +7,4 @@ exclude =
     src/sandbox/__pycache__/
     .mypy_cache
     moulinette/
+    exams/
