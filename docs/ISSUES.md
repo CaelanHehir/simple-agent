@@ -1,9 +1,7 @@
 # GitHub Issues
 A list of every issue that needs to be completed. Each issue has a title, labels, a short description, and acceptance criteria. Issues are grouped by milestone and roughly ordered by dependency.
 
-**Initial schedule:** 14 October 2026 – 15 November 2026. Dates are planned targets; overlapping ranges reflect parallel work on related components. This is an aggressive one-month schedule for the full scope.
-
-It is important to keep in mind that this schedule is only a rough draft, and is subject to change.
+**Initial schedule:** 14 October 2026 – 15 November 2026. It is important to keep in mind that this schedule is only a rough draft, and is subject to change.
 
 
 
