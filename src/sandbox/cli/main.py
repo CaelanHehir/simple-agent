@@ -29,9 +29,9 @@ def main() -> None:
         sys.exit(1)
 
     # print debug info
-    print("\n======== DEBUG ========\n")
-    print("CLI args:")
-    print("--> " + str(args), end="\n\n")
+    # print("\n======== DEBUG ========\n")
+    # print("CLI args:")
+    # print("--> " + str(args), end="\n\n")
 
     # print("McpClient:")
     # try:
@@ -41,10 +41,10 @@ def main() -> None:
     #     print("Could not create an McpClient instance with the provided "
     #           "arguments.\n")
 
-    print("SandboxConfig:")
-    print(config)
+    # print("SandboxConfig:")
+    # print(config)
 
-    print("\n=======================\n")
+    # print("\n=======================\n")
 
     # launch the sandbox (and its MCP server, if any)
     try:
