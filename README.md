@@ -1,45 +1,65 @@
 *This project has been created as part of the 42 curriculum by bturro, shapetit, chehir*
 
-# Introduction
+# Agent Smith
+> "For science. You monster." - GLaDOS, *Portal 2*
+
+We've all heard about the bleak possibility of humanity creating an AI that ends up going rogue and trying to kill us all. We've read the books, we've watched the movies, we know that artificial intelligence is a potentially dangerous technology and that we should tread with caution.
+
+Today, when people talk about AI, they're usually referring to a *specific* type of AI called Large Language Models, or LLMs for short, which are neural networks that predict the next word in a given context. This may not sound like much, but an LLM can be used for all sorts of handy things, like answering questions, doing people's homework, or counting how many 'r's are in the word "strawberry", and on top of being super useful, it's also completely safe! There is no risk of an LLM taking over the world or sending evil robots back in time to kill us, because they have no way of interacting with the outside world.
+
+... It'd be pretty useful if they could though, wouldn't it?
+
+---
+
+## Description
+Our goal for this project is to build an autonomous AI agent capable of reasoning, generating, executing, and iterating on code to solve programming challenges in a secure, sandboxed environment. That's a whole lot of technical jargon just to say that we're giving an LLM access to our computer, but safely. We need to create a system that allows an LLM to interact with the outside world, and this system is called an Agent. An Agent Smith, if you will... perchance.
+
+For this to work, we will need three super special ingredients:
+- An **LLM**, to generate responses, code and tool calls
+- An **MCP server**, to provide tools for the LLM
+- A **sandbox**, to impose restrictions and run the LLM's code in a safe environment
+
+These three components are used to create the agentic loop:
+- **Thought**: The LLM thinks about the task it's been given, and what it needs to do
+- **Code**: It outputs a code block that it would like to run
+- **Observation**: After executing the code, the system sends the result back to the LLM, so it can see what happened
+
+This repeats until the task is solved, or the model exceeds the time (or token) limit.
+
+Put all of this together and the result is an LLM that can write code, run it, see what went wrong, and try again, all without being able to touch anything it shouldn't. Agent Smith, minus the world domination.
+
+
+
+## Instructions
 ...
 
 
 
-# Description
-An autonomous AI agent capable of reasoning, generating, executing, and iterating on code to solve programming challenges in a secure, sandboxed environment.
+## Details
+...
+
+### System Architecture
+...
 
 
+### Agent Loop Explanation
+...
 
-# Instructions
+
+### Sandbox Design
+...
+
+
+### Tool Implementation Details
+...
+
+
+### Benchmark Results & Analysis
 ...
 
 
 
-# Details
-...
-
-## System Architecture
-...
-
-
-## Agent Loop Explanation
-...
-
-
-## Sandbox Design
-...
-
-
-## Tool Implementation Details
-...
-
-
-## Benchmark Results & Analysis
-...
-
-
-
-# Resources
+## Resources
 
 ### Research
 Creating an AI agent from scratch was quite the undertaking. None of us had worked on a project on this scale before, and there were a lot of moving parts we needed to incorporate into the finished product. On top of that, we're working with a very new and complicated technology. All of this meant that we initally had no idea what we were doing, and a lot of research was needed before we understood the subject enough to start working on it. 
@@ -93,7 +113,14 @@ The point of the roadmap was not necessarily to set deadlines, but rather show t
 
 
 #### Technical Documentation
-Blablabla sandbox, mcp server, orchestrator blablabla
+Sandbox docs:
+- [File name](docs/sandbox/file_name)
+- [File name](docs/sandbox/file_name)
+- [File name](docs/sandbox/file_name)
+
+Other:
+- [File name](docs/sandbox/file_name)
+- [File name](docs/sandbox/file_name)
 
 ---
 
