@@ -2,121 +2,15 @@
 """
 
 import builtins
-import keyword
 import json
+import sys
 from importlib import import_module
 from importlib.util import find_spec
-from string import ascii_letters, digits
 from typing import Any, Mapping, Sequence, Callable, NoReturn
 from types import ModuleType, FunctionType
-from src.constants import RESERVED_BUILTIN_NAMES, SANITIZED_TOOL_PREFIX
+from src.constants import RESERVED_BUILTIN_NAMES
 from src.sandbox.models import SandboxConfig, ToolSpec
-from src.errors import FinalAnswer, ConfigError, ToolError
-
-VALID_ASCII = ascii_letters + digits + "_"
-
-
-def sanitize_tool_name(tool_name: str) -> str:
-    """
-    """
-
-    chars = list(tool_name)
-    for i, char in enumerate(chars):
-        if char not in VALID_ASCII:
-            chars[i] = "_"
-
-    python_name: str = ''.join(chars)
-    if not python_name.isidentifier() or python_name.startswith("_"):
-        python_name = SANITIZED_TOOL_PREFIX + python_name
-    if keyword.iskeyword(python_name):
-        python_name = python_name + "_"
-
-    return python_name
-
-
-def assign_python_names(
-        tools: list[ToolSpec],
-        config: SandboxConfig
-) -> tuple[list[ToolSpec], dict[str, str]]:
-    """Give every tool a callable Python name.
-
-    Returns the specs renamed (copies, the caller's list is untouched) and
-    `python_name -> server_name` for every tool, renamed or not. A name
-    already taken (sandbox builtin, reserved name, earlier tool) gets
-    `_2`, `_3`, ... appended.
-    """
-
-    taken: set[str] = set(config.authorized_builtins) | RESERVED_BUILTIN_NAMES
-    renamed: list[ToolSpec] = []
-    server_names: dict[str, str] = {}
-
-    for tool in tools:
-        base = sanitize_tool_name(tool.name)
-        python_name = base
-        suffix = 2
-        while python_name in taken:
-            python_name = f"{base}_{suffix}"
-            suffix += 1
-
-        taken.add(python_name)
-        server_names[python_name] = tool.name
-        renamed.append(tool.model_copy(update={"name": python_name}))
-
-    return renamed, server_names
-
-
-def check_required_tools(
-        tools: list[ToolSpec],
-        required: frozenset[str]
-) -> None:
-    """Raise ConfigError listing every required server name not exposed."""
-
-    missing = required - {tool.name for tool in tools}
-    if missing:
-        names = ", ".join(f"'{name}'" for name in sorted(missing))
-        raise ConfigError(
-            f"The MCP server does not expose the required tool(s): {names}"
-        )
-
-
-def validate_tool_names(
-        tools: list[ToolSpec],
-        config: SandboxConfig
-) -> None:
-    """
-    """
-
-    seen: set[str] = set()
-    for tool in tools:
-        name = tool.name
-        if not name.isidentifier():
-            raise ConfigError(
-                f"MCP tool {name!r} is not a valid Python identifier: "
-                "the code could not call it by name."
-            )
-        if name in keyword.kwlist:
-            raise ConfigError(
-                f"MCP tool {name!r} is a Python keyword: "
-                "the code could not call it by name."
-            )
-        if (
-            name in config.authorized_builtins
-            or name in RESERVED_BUILTIN_NAMES
-        ):
-            raise ConfigError(
-                f"MCP tool {name!r} clashes with a sandbox builtin "
-                "of the same name."
-            )
-        if name in seen:
-            raise ConfigError(
-                f"MCP tool {name!r} is listed more than once by the server."
-            )
-        if name.startswith("__"):
-            raise ConfigError(
-                f"MCP tool {name!r} starts with '__': names reserved "
-                "for Python internals are not allowed."
-            )
-        seen.add(name)
+from src.errors import FinalAnswer, ToolError
 
 
 def reject_unsendable(obj: Any) -> NoReturn:
@@ -154,8 +48,14 @@ def make_tool_fn(
     """
     """
 
-    params = list(schema.get("properties", {}).keys())
+    properties = schema.get("properties", {})
+    if isinstance(properties, dict):
+        params = list(properties.keys())
+    else:
+        params = []
     required = schema.get("required", [])
+    if not isinstance(required, list):
+        required = []
 
     def wrapper(*args: Any, **kwargs: Any) -> str:
         """
@@ -260,6 +160,64 @@ def build_namespace(
 
         return False
 
+    # real module -> its filtered copy: one copy per module for the child's
+    # life (`import x` twice = same object), and breaks cycles between modules
+    filtered_modules: dict[ModuleType, ModuleType] = {}
+
+    def filter_module(module: ModuleType) -> ModuleType:
+        """Return a copy of `module` without the modules it holds as
+        attributes that aren't in the allowlist (`typing.sys`); allowed ones
+        are replaced by their own filtered copy. Cached in
+        `filtered_modules`, registered before recursing (cycles)."""
+
+        if module in filtered_modules:
+            return filtered_modules[module]
+        new_module = ModuleType(module.__name__, module.__doc__)
+        filtered_modules[module] = new_module
+        for name, value in vars(module).items():
+            if isinstance(value, ModuleType):
+                if not check_auth_import(value.__name__):
+                    continue
+                value = filter_module(value)
+            setattr(new_module, name, value)
+
+        return new_module
+
+    def link_import_path(name: str, fromlist: Sequence[str] | None) -> None:
+        """Keep the cached copies in step with the real modules after an
+        import: each module on the dotted path (`a`, `a.b`, `a.b.c`) and
+        each submodule pulled in by `fromlist` is set on its parent's copy.
+        A copy is a snapshot: without this, a submodule loaded after its
+        parent was first copied is missing from it (`AttributeError`), and
+        `from a import b` falls back to `sys.modules["a.b"]`, the real,
+        unfiltered module."""
+
+        parts = name.split(".")
+        children = [".".join(parts[:i]) for i in range(2, len(parts) + 1)]
+        children += [f"{name}.{item}" for item in fromlist or ()]
+
+        for child_name in children:
+            parent_name, _, attr = child_name.rpartition(".")
+            real_parent = sys.modules.get(parent_name)
+            real_child = sys.modules.get(child_name)
+            # mirror the real parent: a package can shadow a submodule with
+            # another object of the same name
+            if getattr(real_parent, attr, None) is not real_child:
+                continue
+            # not a loaded submodule (a plain `fromlist` attribute), or one
+            # the allowlist refuses (same rule as `filter_module`). After
+            # the `is not` above for mypy: it narrows `real_child` to the
+            # getattr's type
+            if not isinstance(real_parent, ModuleType):
+                continue
+            if not isinstance(real_child, ModuleType):
+                continue
+            if not check_auth_import(child_name):
+                continue
+            setattr(
+                filter_module(real_parent), attr, filter_module(real_child)
+            )
+
     # safe import replacement
     def safe_import(
             name: str,
@@ -288,10 +246,9 @@ def build_namespace(
                     "the names you need explicitly."
                 )
             parent = import_module(name)
-            if parent.__spec__ is not None:
-                is_package = (
-                    parent.__spec__.submodule_search_locations is not None
-                    )
+            # only packages have `__path__` (doesn't depend on `__spec__`,
+            # which can be None): find_spec on a non-package's child raises
+            is_package = hasattr(parent, "__path__")
             for item in fromlist:
                 full_name = name + "." + item
                 if is_package and find_spec(full_name):
@@ -312,8 +269,11 @@ def build_namespace(
                     )
 
         module = builtins.__import__(name, globals, locals, fromlist, level)
+        link_import_path(name, fromlist)
 
-        return module
+        # `module` is the top package (empty `fromlist`) or the leaf
+        # (`from ... import`): its copy is now linked either way
+        return filter_module(module)
 
     added_builtins["__import__"] = safe_import
 
@@ -341,5 +301,6 @@ def build_namespace(
         )
 
     namespace["__builtins__"].update(added_builtins)
+    namespace["__name__"] = "__main__"
 
     return namespace, answer_storage

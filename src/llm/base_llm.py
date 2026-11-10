@@ -4,20 +4,23 @@ from dotenv import load_dotenv
 from openai import OpenAI
 import openai
 from datetime import datetime
-from data_class import StepMetrics, SolutionOutput
+from llm.data_class import StepMetrics
 import time
-
+from formatting import multi_formatter
+from sandbox.models import ExecutionResult
 
 class LLM_Manager:
-    def __init__(self, name: str, base_url: str, solution_out):
+    def __init__(self, name: str, base_url: str, solution_out, pr_sys, pr_us):
         self.base_url = base_url
-        self.sol_out = solution_out
+        self.so_out = solution_out
+        self.pr_sys = pr_sys
+        self.pr_us = pr_us
         self.list_step = []
         self.step = 1
-        self.prompt_sys = "repond a la question"
         self.retries = 0
         self.in_tk = 0
         self.ou_tk = 0
+        self.key_try = 0
         self.clock = datetime.now()
         self.current_idx = 0
         self.get_keys_from_url()
@@ -38,33 +41,49 @@ class LLM_Manager:
         self.api_keys = [k.strip() for k in raw.split(",") if k.strip()] if raw else []
 
     def _init_client(self):
+        if self.key_try == len(self.api_keys):
+            raise KeyError()
         try:
             self.client = OpenAI(
                 base_url=self.base_url,
                 api_key=self.api_keys[self.current_idx]
             )
-        except openai.AuthenticationError as e:
+        except openai.AuthenticationError:
             self.rotate_key()
-            self._init_client()
 
     def rotate_key(self):
         # rotate la clee api et re initialise le client
+        self.key_try += 1
         self.current_idx = (self.current_idx + 1) % len(self.api_keys)
         self._init_client()
 
-    def generate_response(self, context):
+    def generate_response(self, context, bench):
+        if self.stop(bench) or self.key_try == len(self.api_keys):
+            raise KeyError()
         try:
             start_time = time.perf_counter()
+            if context:
+                mess=[
+                                {"role": "system", "content": self.pr_sys},
+                                {
+                                "role": "user",
+                                "content": self.pr_us + "context: " + context
+                                }
+                            ]
+            else:
+                mess=[
+                                {"role": "system", "content": self.pr_sys},
+                                {
+                                "role": "user",
+                                "content": self.pr_us
+                                }
+                            ]
             response = self.client.chat.completions.create(
                 model=self.name,
-                messages=[
-                            {"role": "system", "content": self.prompt_sys},
-                            {
-                             "role": "user",
-                             "content": context
-                            },
-                        ],
-            )
+                messages=mess
+                )
+            self.in_tk += response.usage.prompt_tokens
+            self.ou_tk += response.usage.completion_tokens
             end_time = time.perf_counter()
             self.list_step.append(
                 StepMetrics(
@@ -80,35 +99,56 @@ class LLM_Manager:
                      request_time_ms=(end_time - start_time) * 1000
                      )
             )
-            with open("steps.json", "w", encoding="utf-8") as f:
-                json.dump(
-                    [s.model_dump() for s in self.list_step],
-                    f,
-                    indent=4,
-                    ensure_ascii=False,
-                )
             self.step += 1
-            return response
+            self.key_try = 0
+            return response.choices[0].message.content
         except (
                 openai.RateLimitError,
                 openai.BadRequestError,
                 openai.APIConnectionError
                 ):
             self.rotate_key()
-            self._init_client()
-            self.generate_response()
             self.retries += 1
+            return self.generate_response(context, bench)
 
     def stop(self, bench):
         llm_stat = (self.step,
                     self.in_tk,
                     self.ou_tk,
-                    self.clock - datetime.now())
+                    (datetime.now() - self.clock).total_seconds() * 1000)
         lst = [i > j for i, j in zip(llm_stat, bench)]
         if True in lst:
             return True
         return False
 
-    def agent_loop(self, bench):
+    def agent_loop(self, bench, sandbox):
+        sandbox_res = None
         while not self.stop(bench):
-            pass
+            if sandbox_res:
+                raw = self.generate_response(sandbox_res.llm_feedback, bench)
+            else:
+                raw = self.generate_response("", bench)
+            print(raw)
+            res = multi_formatter(raw)
+            sandbox_res = sandbox(str(res))
+            if sandbox_res.final_answer:
+                print("finished")
+                break
+        self.record_solution(sandbox_res)
+
+    def record_solution(self, sandbox_res=None):
+        if sandbox_res and sandbox_res.final_answer is not None:
+            self.so_out.success = True
+            self.so_out.solution = str(sandbox_res.final_answer)
+        else:
+            self.so_out.success = False
+            self.so_out.solution = ""
+
+        self.so_out.iterations = len(self.list_step)
+        self.so_out.total_requests = len(self.list_step) + self.retries
+        self.so_out.total_input_tokens = self.in_tk
+        self.so_out.total_output_tokens = self.ou_tk
+        self.so_out.total_time_seconds = (datetime.now() - self.clock).total_seconds()
+        self.so_out.steps = self.list_step
+        self.so_out.system_prompt = self.pr_sys
+        return self.so_out

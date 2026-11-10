@@ -1,6 +1,7 @@
 """
 """
 
+import ast
 import os
 import traceback
 import io
@@ -19,7 +20,8 @@ from src.sandbox.models import (
     ToolSpec
 )
 from src.sandbox.protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
-from src.sandbox.namespace import build_namespace
+from src.sandbox.child.namespace import build_namespace
+from src.sandbox.child.ast_check import reject_forbidden_attr
 from src.constants import PROTOCOL_ERROR_EXIT_CODE
 
 
@@ -180,7 +182,16 @@ class SandboxWorker:
         compile_id = self._build_compile_id(step)
         self._sources[compile_id] = source.split("\n")
         try:
-            code_obj = compile(source, compile_id, mode)
+            tree = ast.parse(source, compile_id, mode)
+            if isinstance(tree, (ast.Module, ast.Interactive)):
+                reject_forbidden_attr(
+                    tree, compile_id, self._sources[compile_id])
+                code_obj = compile(tree, compile_id, mode)
+            else:
+                raise TypeError(
+                    "ast.parse returned an unexpected root node "
+                    f"{type(tree).__name__} for mode '{mode}'"
+                )
         except (ValueError, SyntaxError) as e:
             return ExecutionResult(
                 outcome=Outcome.COMPILE,

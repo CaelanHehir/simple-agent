@@ -94,6 +94,10 @@ class SandboxConfig(SandboxModel):
         ge=MIN_MEMORY_MB,
         le=MAX_MEMORY_MB)
 
+    # server tool names (not Python names) the MCP server must expose;
+    # empty = no check (unknown server, CLI)
+    required_tools: list[str] = Field(default_factory=list)
+
     @field_validator("authorized_builtins")
     @classmethod
     def _validate_builtins(cls, value: list[str]) -> list[str]:

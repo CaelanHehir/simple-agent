@@ -12,15 +12,16 @@ from src.errors import SandboxError
 from src.sandbox.models import (
     SandboxConfig, ExecutionResult, Outcome, ToolSpec, ToolSpecs
 )
-from .namespace import (
+from src.sandbox.parent.tool_names import (
     assign_python_names, check_required_tools, validate_tool_names
 )
-from .mcp_layer import McpLayer
-from .protocol import (
+from src.sandbox.parent.mcp_layer import McpLayer
+from src.sandbox.protocol import (
     Code, ToolCall, ToolResult, ToolOutcome, PARENT_INCOMING_ADAPTER,
     READY_ADAPTER
 )
-from .channel import Channel
+from src.sandbox.channel import Channel
+from src.sandbox.parent.manual import build_manual
 from src.constants import (
     CHILD_CLOSE_TIMEOUT_SECONDS, HARD_TIMEOUT_GRACE_SECONDS,
     SIGTERM_GRACE_SECONDS
@@ -41,13 +42,12 @@ class Sandbox:
     def __init__(
             self,
             config: SandboxConfig,
-            mcp_server: list[str] | str | None = None,
-            required_tools: frozenset[str] = frozenset()
+            mcp_server: list[str] | str | None = None
     ) -> None:
         """
         `mcp_server`: a list = stdio command (argv, e.g. `shlex.split`), a
-        str = HTTP URL (McpClient's convention); None = no tools. `required_tools`: server names that must be exposed
-        (`MBPP_REQUIRED_TOOLS`, ...), empty = no check.
+        str = HTTP URL (McpClient's convention); None = no tools. The server
+        must expose every name in `config.required_tools`.
         """
 
         self._config = config
@@ -69,7 +69,7 @@ class Sandbox:
                 self._layer = McpLayer(mcp_server)
                 server_tools = self._layer.tools
                 self._call_fn = self._layer.call
-            check_required_tools(server_tools, required_tools)
+            check_required_tools(server_tools, config.required_tools)
             # the child and the manual only see Python names; `_run_tool`
             # translates back with `_server_names` (python -> server name)
             self._tools, self._server_names = assign_python_names(
@@ -77,11 +77,19 @@ class Sandbox:
             )
             # safety net: after renaming, a failure here is our bug
             validate_tool_names(self._tools, self._config)
+            self._manual = build_manual(self._config, self._tools)
             self._spawn_child()
         except BaseException:
             if self._layer is not None:
                 self._layer.close()
             raise
+
+    @property
+    def manual(self) -> str:
+        """
+        """
+
+        return self._manual
 
     def _spawn_child(self) -> None:
         """

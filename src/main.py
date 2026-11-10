@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import sys
 from typing import Optional
 from dotenv import load_dotenv
@@ -7,47 +8,23 @@ import fire
 from pydantic import ValidationError
 from llm.base_llm import LLM_Manager
 from sandbox.models import SandboxConfig
-from sandbox.sandbox import Sandbox
+from sandbox.parent.sandbox import Sandbox
 from constants import (
                        DEFAULT_STDIO_MBPP_SERVER,
                        DEFAULT_STDIO_SWE_SERVER,
                        MBPP_REQUIRED_TOOLS,
-                       SWEBENCH_REQUIRED_TOOLS
+                       SWEBENCH_REQUIRED_TOOLS,
+                       HELP_TEXT_CLI,
+                       BENCH_MBPP,
+                       BENCH_SWE
                       )
+from prompts import (
+                     MBPP_SYSTEM_PROMPT,
+                     MBPP_USER_PROMPT_TEMPLATE,
+                     SWEBENCH_SYSTEM_PROMPT,
+                     SWEBENCH_USER_PROMPT
+                    )
 from llm.data_class import MBPPTaskInput, SolutionOutput, SWEBenchTaskInput
-
-
-HELP_TEXT = """Usage:
-  python -m src <command> --task_file=<path> --output=<path> \\
-      --model_name=<model> --provider_url=<url>
-
-Commands:
-  agent_swebench    Run the agent on a SWE-bench task
-  agent_mbpp        Run the agent on an MBPP task
-
-Required Arguments:
-  --task_file       Path to the input task JSON file
-                    (e.g., task_mbpp.json or task_swebench.json)
-  --output          Path where the SolutionOutput JSON will be saved
-                    (e.g., solution.json)
-  --model_name      LLM model identifier
-                    (e.g., openai/gpt-oss-120b)
-  --provider_url    Base URL of the LLM API provider
-                    (e.g., https://api.groq.com/openai/v1)
-
-Examples:
-  python -m src agent_mbpp \\
-      --task_file=task_mbpp.json \\
-      --output=solution_mbpp.json \\
-      --model_name="openai/gpt-oss-120b" \\
-      --provider_url="https://api.groq.com/openai/v1"
-
-  python -m src agent_swebench \\
-      --task_file=task_swebench.json \\
-      --output=solution_swe.json \\
-      --model_name="qwen/qwen3-235b-a22b-2507" \\
-      --provider_url="https://openrouter.ai/api/v1"
-"""
 
 
 class AgentCLI:
@@ -125,6 +102,21 @@ class AgentCLI:
                 f"for {model_cls.__name__}: {errors}"
             ) from e
 
+    def prompt(self, bench, task):
+        if bench == "mbpp":
+            self.prompt_sys = MBPP_SYSTEM_PROMPT
+            self.prompt_user = MBPP_USER_PROMPT_TEMPLATE.format(
+                task_description=task.task_definition,
+                test_list=task.test_list
+                )
+        elif bench == "swebench":
+            self.prompt_sys = SWEBENCH_SYSTEM_PROMPT
+            self.prompt_user = SWEBENCH_USER_PROMPT.format(
+                problem_statement=task.problem_statement,
+                eval_script=task.eval_script,
+                hints_text=task.hints_text
+                )
+
     def agent_swebench(
         self,
         task_file: Optional[str] = None,
@@ -140,33 +132,19 @@ class AgentCLI:
                 --provider_url="https://api.groq.com/openai/v1"
         """
         try:
-            self._validate_args(task_file, output, model_name, provider_url)
-            bench = (30, 300000, 10000, 900000)
-            task = self._load_task(task_file, SWEBenchTaskInput)
-            solution_out = SolutionOutput(
-                task_id=task.instance_id,
-                benchmark="swebench",
-                success=False,
-                solution="",
-                iterations=0,
-                total_requests=0,
-                total_input_tokens=0,
-                total_output_tokens=0,
-                total_time_seconds=0.0,
-            )
-            sandbox = Sandbox(
-                SandboxConfig=SandboxConfig(),
-                required_tools=SWEBENCH_REQUIRED_TOOLS,
-                mcp_server=DEFAULT_STDIO_SWE_SERVER
-            )
-            llm = LLM_Manager(model_name, provider_url, solution_out)
-            with open(output, "w", encoding="utf-8") as f:
-                json.dump(
-                    llm.so_out.model_dump(),
-                    f,
-                    indent=4,
-                    ensure_ascii=False,
-                )
+            self.init_agent(
+                            task_file,
+                            output,
+                            model_name,
+                            provider_url,
+                            SWEBenchTaskInput,
+                            "swebench",
+                            SWEBENCH_REQUIRED_TOOLS,
+                            DEFAULT_STDIO_SWE_SERVER,
+                            )
+            with self.sandbox:
+                self.llm.agent_loop(BENCH_SWE, self.sandbox.execute)
+            self.output(self.llm, output)
         except (ValueError, FileNotFoundError, OSError) as e:
             print(f"[Argument Error] {e}", file=sys.stderr)
             sys.exit(1)
@@ -186,43 +164,75 @@ class AgentCLI:
                 --provider_url="https://api.groq.com/openai/v1"
         """
         try:
-            self._validate_args(task_file, output, model_name, provider_url)
-            bench = (10, 6000, 1500, 120000)
-            task = self._load_task(task_file, MBPPTaskInput)
-            solution_out = SolutionOutput(
-                task_id=str(task.task_id),
-                benchmark="mbpp",
-                success=False,
-                solution="",
-                iterations=0,
-                total_requests=0,
-                total_input_tokens=0,
-                total_output_tokens=0,
-                total_time_seconds=0.0,
-                steps=[],
-            )
-            sandbox = Sandbox(
-                SandboxConfig=SandboxConfig(),
-                required_tools=MBPP_REQUIRED_TOOLS,
-                mcp_server=DEFAULT_STDIO_MBPP_SERVER
-            )
-            llm = LLM_Manager(model_name, provider_url, solution_out)67
-            with open(output, "w", encoding="utf-8") as f:
-                json.dump(
-                    llm.so_out.model_dump(),
-                    f,
-                    indent=4,
-                    ensure_ascii=False,
-                )
+            self.init_agent(
+                            task_file,
+                            output,
+                            model_name,
+                            provider_url,
+                            MBPPTaskInput,
+                            "mbpp",
+                            MBPP_REQUIRED_TOOLS,
+                            DEFAULT_STDIO_MBPP_SERVER
+                            )
+            with self.sandbox:
+                self.llm.agent_loop(BENCH_MBPP, self.sandbox.execute)
+            self.output(self.llm, output)
+
         except (ValueError, FileNotFoundError, OSError) as e:
             print(f"[Argument Error] {e}", file=sys.stderr)
             sys.exit(1)
+
+    def output(self, llm, output):
+        with open(output, "w", encoding="utf-8") as f:
+            json.dump(
+                      llm.so_out.model_dump(),
+                      f,
+                      indent=4,
+                      ensure_ascii=False,
+                      )
+
+    def init_agent(self,
+                   task_file,
+                   output,
+                   model_name,
+                   provider_url,
+                   taskinput,
+                   bench,
+                   tools,
+                   server
+                   ):
+        self._validate_args(task_file, output, model_name, provider_url)
+        task = self._load_task(task_file, taskinput)
+        self.solution_out = SolutionOutput(
+                                            task_id=str(task.task_id),
+                                            benchmark=bench,
+                                            success=False,
+                                            solution="",
+                                            iterations=0,
+                                            total_requests=0,
+                                            total_input_tokens=0,
+                                            total_output_tokens=0,
+                                            total_time_seconds=0.0,
+                                            steps=[],
+                                            )
+        self.sandbox = Sandbox(
+                          config=SandboxConfig(required_tools=sorted(tools)),
+                          mcp_server=shlex.split(server)
+                         )
+        self.prompt(bench, task)
+        self.llm = LLM_Manager(
+                               model_name, provider_url,
+                               self.solution_out,
+                               self.prompt_sys,
+                               self.prompt_user
+                               )
+
 
 
 def main() -> None:
     load_dotenv()
     if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) == 1:
-        print(HELP_TEXT)
+        print(HELP_TEXT_CLI)
         sys.exit(0)
     try:
         fire.Fire(AgentCLI)
