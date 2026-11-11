@@ -1,6 +1,7 @@
 import os
 import ast
 import glob
+import shutil
 import tempfile
 import subprocess
 from math import inf
@@ -21,7 +22,7 @@ def list_files(directory: str, pattern: str) -> list[str]:
         A list of strings containing the names of matching files.
 
     Raises:
-        McpToolError, if no matching files were found.
+        None
     """
     path = Path(directory)
     matches = glob.glob(pattern, root_dir=path)
@@ -78,8 +79,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
 
     Raises:
         McpToolError, if the number of occurrences of old_str is not 1, or if \
-        the change would have introduced syntax or lint errors. Edits that    \
-        would introduce an error in the target file are not applied.
+        the change introduced syntax or lint errors. Edits that create a lint \
+        error in the target file are still applied.
     """
     tool_used = f"edit_file('{filepath}', '{old_str}', '{new_str}')"
 
@@ -89,7 +90,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
         raise McpToolError(tool_used,
                            "'old_str' must not be empty.")
 
-    file_content = path.read_text()
+    with open(path, "r", newline="") as fd:
+        file_content = fd.read()
 
     count = file_content.count(old_str)
     if count == 0:
@@ -102,7 +104,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
 
     # Write to a temporary file first
     updated_content = file_content.replace(old_str, new_str)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as t:
+    with tempfile.NamedTemporaryFile("w", newline="", dir=path.parent,
+                                     delete=False) as t:
         t.write(updated_content)
         tmp_name = t.name
 
@@ -123,8 +126,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
             raise McpToolError(tool_used, error_msg)
 
         # Check temp file for lint errors
-        result = subprocess.run(["flake8", tmp_name],
-                                capture_output=True, text=True)
+        cmd = ["flake8", "--select=E9,F63,F7,F82", tmp_name]
+        result = subprocess.run(cmd, capture_output=True, text=True)
         res_output = result.stdout
         if result.returncode != 0:
             os.remove(tmp_name)
@@ -132,6 +135,7 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
                                f"\n{res_output}")
 
     # Replace original file with temp file
+    shutil.copymode(path, tmp_name)
     os.replace(tmp_name, path)
 
 

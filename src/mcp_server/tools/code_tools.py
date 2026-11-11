@@ -27,13 +27,18 @@ def search_code(pattern: str, file_pattern: str) -> str:
     files = glob.glob(file_pattern, recursive=True)
     for file in files:
         file_path = Path(file)
-        with open(file_path, "r") as fd:
-            file_content = fd.readlines()
-            nb_lines = len(file_content)
-            for i in range(nb_lines):
-                line = file_content[i].strip()
-                if pattern in line:
-                    matches += f"{file_path}:{i + 1}\t{line}\n"
+        if not file_path.is_file():
+            continue
+        try:
+            with open(file_path, "r", errors="replace") as fd:
+                file_content = fd.readlines()
+                nb_lines = len(file_content)
+                for i in range(nb_lines):
+                    line = file_content[i].strip()
+                    if pattern in line:
+                        matches += f"{file_path}:{i + 1}\t{line}\n"
+        except (OSError, UnicodeDecodeError):
+            continue
     if not matches:
         tool_used = f"search_code('{pattern}', '{file_pattern}')"
         raise McpToolError(tool_used, "No matching files were found.")
