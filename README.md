@@ -106,9 +106,9 @@ Creating an AI agent from scratch was quite the undertaking. None of us had work
 ### Documentation
 
 #### Project Management
-Given the large scale of the project, we deemed it important to focus on project management before writing any code. Using GitHub projects, we separated the project into 9 Milestones and 58 issues. We then created a layout with a Kanban board and a roadmap containing these issues, assigned at least one team member to each task, and set estimated dates and durations for each issue.
+Given the large scale of the assignment, we deemed it important to focus on team management before writing any code. Using GitHub Projects, we separated the work into 9 Milestones and 58 issues. We then created a layout with a Kanban board and a roadmap containing these issues, assigned at least one team member to each task, and set estimated dates and durations for each issue.
 
-The goal here was not necessarily to set deadlines, but rather show the general order in which tasks needed to be completed. The dates were updated as we worked to reflect the real start and end dates, rather than the estimations. The inial project management drafts are in the `docs` folder:
+The goal here was not necessarily to set deadlines, but rather show the general order in which tasks needed to be completed. The dates were updated as we worked to reflect the real start and end dates, rather than the estimations. The inial management drafts are in the `docs` folder:
 - [GitHub issues draft](docs/ISSUES.md)
 - [Project requirements](docs/REQUIREMENTS.md)
 
@@ -131,4 +131,4 @@ Throughout our work on this project, we tried to maintain a mature use of AI in 
 - Getting usage examples for unfamiliar libraries 
 - Advice on how to fix certain bugs
 - Having it evaluate our plans
-- Drafting the project documentation files
+- Drafting the documentation files
