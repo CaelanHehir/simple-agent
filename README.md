@@ -3,7 +3,7 @@
 # Agent Smith
 We've all heard about the bleak possibility of humanity creating an AI that ends up going rogue and trying to kill us all. We've read the books, we've watched the movies, we know that artificial intelligence is a potentially dangerous technology and that we should tread with caution.
 
-Today, when people talk about AI, they're usually referring to a *specific type* of AI called Large Language Models, or LLMs for short, which are neural networks that (more or less) predict the next word in a given context. This may not sound like much, but an LLM with a good set of instructions can do all sorts of handy things, like answer questions, do people's homework, or count how many 'r's are in the word "strawberry" with 70% accuracy.
+Today, when people talk about AI, they're usually referring to a *specific type* of AI called Large Language Models, or LLMs for short, which are neural networks that (more or less) predict the next word in a given context. This may not sound like much, but an LLM with a good set of instructions can do all sorts of handy things, like answer questions, do people's homework, or count how many 'r's are in the word "strawberry" with 90% accuracy.
 
 What's more is that on top of being super useful, they're also relatively safe! There is no risk of LLMs taking over the world or sending evil robots back in time to kill us, because they have no way of interacting with the outside world.
 
