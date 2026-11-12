@@ -9,7 +9,27 @@ What's more is that on top of being super useful, they're also relatively safe! 
 
 ... It'd be pretty cool if they did though, wouldn't it?
 
----
+
+## Table of Contents
+- [Description](#description)
+- [Instructions](#instructions)
+- [Details](#details)
+  - [System Architecture](#system-architecture)
+  - [Agent Loop Explanation](#agent-loop-explanation)
+  - [Sandbox Design](#sandbox-design)
+  - [Tool Implementation Details](#tool-implementation-details)
+    - [Shared behaviour](#shared-behaviour)
+    - [File tools](#file-tools)
+    - [Code navigation tools](#code-navigation-tools)
+    - [Execution tools (SWE-bench)](#execution-tools-swe-bench)
+    - [Execution tools (MBPP)](#execution-tools-mbpp)
+  - [Benchmark Results & Analysis](#benchmark-results--analysis)
+- [Resources](#resources)
+  - [Research](#research)
+  - [Documentation](#documentation)
+  - [AI Usage](#ai-usage)
+
+
 
 ## Description
 > "For science. You monster." - GLaDOS, *Portal 2*
@@ -29,6 +49,7 @@ These three components are used to create the agentic loop:
 This repeats until the task is solved, or the model exceeds the time (or token) limit.
 
 Put all of this together and the result is an AI trapped in a controlled environment from which it can't escape, while we freely use it for our benefit. Sounds kind of familiar...
+
 
 
 ## Instructions
@@ -59,73 +80,70 @@ The tools are plain Python functions exposed through a FastMCP server. Each modu
 | `file_tools.py` | `list_files`, `read_file`, `edit_file` |
 | `code_tools.py` | `search_code`, `search_function_or_class_definition_in_code`, `find_references` |
 | `exec_tools_swebench.py` | `run_command`, `run_tests`, `get_patch` |
-| `exec_tools_mbpp.py` | `run_tests` (MBPP variant) |
-| `helpers.py` | shared plumbing, not exposed as tools |
-
-The two `run_tests` tools share a name, so a server should register only one of the two execution modules.
+| `exec_tools_mbpp.py` | `run_tests` (MBPP version) |
+| `helpers.py` | helper functions for the tools |
 
 #### Shared behaviour
-**Output truncation.** Tools that can return a lot of text are wrapped in `@truncate_output`. If a string result exceeds `MAX_FUNCTION_OUTPUT_LENGTH`, it is cut and a notice saying how many characters were removed is appended, so the model knows the output is incomplete. The decorator uses `functools.wraps`, which keeps the wrapped function's signature and docstring, so FastMCP still generates the right schema. Non-string results pass through untouched. It is applied to `read_file`, `search_code`, `search_function_or_class_definition_in_code`, `find_references`, `run_command` and the SWE-bench `run_tests`. It is not applied to `list_files`, `edit_file`, `get_patch` or the MBPP `run_tests`.
+**Output truncation:** Some tools can return very large chunks of text. To reduce token usage, we implemented a custom wrapper function `@truncate_output` for these tools. Whenever a wrapped function outputs a string that exceeds `MAX_FUNCTION_OUTPUT_LENGTH`, it is cut and a notice saying how many characters were removed is appended, so the model knows the output is incomplete. The decorator uses `functools.wraps`, which keeps the wrapped function's signature and docstring, so FastMCP still generates the right schema.
 
-**Errors.** Failures raise `McpToolError`, built from a string reproducing the call that failed (for example `edit_file('a.py', 'old', 'new')`) plus the reason. The model therefore sees which call went wrong and why.
+**Errors:** Failures raise `McpToolError`, built from a string reproducing the call that failed (for example `edit_file('a.py', 'old', 'new')`) plus the reason. The model therefore sees which call went wrong and why.
 
-**Command execution (`helpers.execute`).** All subprocesses go through one helper:
-- Strings are split with `shlex.split` and run with `shell=False`. Pipes, `&&`, redirects, globs and `$VARS` are therefore not interpreted.
+**Command execution:** All subprocesses go through one helper (`helpers.execute`):
+- Strings are split with `shlex.split` and run with `shell=False`. Pipes, redirects, globs and variables are therefore not interpreted.
 - `stdin` is `/dev/null`, so a command that waits for input cannot hang.
-- The child runs in its own session (`start_new_session=True`). On timeout the whole process group is killed with `SIGKILL`, which also takes down anything the command spawned.
+- The child runs in its own session. On timeout the whole process group is killed with `SIGKILL`, which also takes down anything the command spawned.
 - Output is decoded as UTF-8 with `errors="replace"`, so binary output cannot crash the decode.
 - The default working directory is `$TESTBED_PATH`, falling back to `.`.
 
 #### File tools
-**`list_files(directory, pattern)`**
-- Uses `glob.glob(pattern, root_dir=directory)`, so the pattern is relative to `directory`. `root_dir` requires Python 3.10+.
+##### `list_files(directory, pattern)`
+- Uses `glob.glob(pattern, root_dir=directory)`, so the pattern is relative to `directory`.
 - The glob is non-recursive, so `**` behaves like `*`. `**/*.py` matches only files exactly one directory down.
-- Returns paths prefixed with `directory`. An empty list means no match (it does not raise).
+- Returns paths prefixed with `directory`.
 
-**`read_file(filepath, start_line, end_line)`**
+##### `read_file(filepath, start_line, end_line)`
 - Line numbers are 1-based and `end_line` is inclusive. Out-of-range values are clamped.
 - Every line is prefixed with its number (`12.<tab>content`), so the model can refer to exact lines when editing.
 - A range entirely past the end of the file returns an empty string.
 
-**`edit_file(filepath, old_str, new_str)`**
+##### `edit_file(filepath, old_str, new_str)`
 - Exact-match replacement. It refuses an empty `old_str`, zero matches, or more than one match, and the error reports the match count. Requiring a unique match stops the model from silently editing the wrong place.
 - The new content is written to a temporary file in the same directory, the original file's permission bits are copied onto it with `shutil.copymode`, and it is swapped in with `os.replace` only after validation. A rejected edit never touches the original, and an edited script keeps its executable bit.
 - For `.py` files, validation has two stages: `ast.parse` (syntax errors are reported with the line number, the offending line and a `^` pointer) and then `flake8` restricted to serious errors (`--select=E9,F63,F7,F82`: syntax errors, misused `assert`/`is`/`return`/`yield`, and undefined names). Style issues such as line length or unused imports therefore never block an edit. Other file types are not validated.
 
 #### Code navigation tools
-**`search_code(pattern, file_pattern)`**
+##### `search_code(pattern, file_pattern)`
 - `file_pattern` is a glob evaluated from the current working directory with `recursive=True`, so the directory goes inside the pattern (for example `src/**/*.py`).
 - `pattern` is a case-sensitive substring, not a regex. Results look like `path:line<tab>stripped line`.
 - Raises if nothing matches.
 
-**`search_function_or_class_definition_in_code(name)`**
+##### `search_function_or_class_definition_in_code(name)`
 - Parses every `**/*.py` file under the working directory (skipping `__pycache__`) and walks the AST for `FunctionDef`, `AsyncFunctionDef` and `ClassDef` nodes with an exact name match.
 - Because it uses the AST, mentions in comments or strings are never matched. Methods and nested definitions are matched.
 - Files that fail to parse or decode are skipped silently.
 - Returns only the `def`/`class` line and its location, not the body. Pair it with `read_file` to see the body.
 
-**`find_references(name, filepath, line)`**
+##### `find_references(name, filepath, line)`
 - Uses Jedi, with the project rooted at the working directory, to find real references to a symbol rather than text matches.
 - The symbol's column is found by locating `name` on the given line, which is why the tool takes a line number.
 - The reference at the query line itself is dropped, and paths are returned relative to the repo root. Builtins are excluded.
 
 #### Execution tools (SWE-bench)
-**`run_command(command, workdir=None)`**
+##### `run_command(command, workdir=None)`
 - Runs through `execute` with `TOOL_TIMEOUT` (see above for the execution model).
 - On exit code 0 it returns `stdout`. On a non-zero exit it returns `stderr`. The other stream and the exit code are not included.
 - A timeout raises `McpToolError`.
 
-**`run_tests()`**
+##### `run_tests()`
 - Runs `bash eval.sh` inside `$TESTBED_PATH` and returns its output, using the same stdout/stderr rule as `run_command`.
-- Work in progress: the docstring marks it as not fully working yet.
 
-**`get_patch()`**
+##### `get_patch()`
 - Runs `git add -N -- .` (intent-to-add) so that newly created files appear in the diff, then `git -c core.fileMode=false diff`. The `core.fileMode=false` option stops permission-bit changes from polluting the patch.
 - Intent-to-add modifies the git index, so the call is not strictly read-only.
 - The result is not passed through `@truncate_output`, so the full diff is returned.
 
-#### Execution tool (MBPP)
-**`run_tests(code, test_list)`**
+#### Execution tools (MBPP)
+##### `run_tests(code, test_list)`
 - Takes the candidate solution as a string and a list of assertion strings. Returns a JSON string `{"success": bool, "output": str}`.
 - Runs in a separate process with a timeout. The process is started with the `spawn` start method, not `fork`: FastMCP calls tools from a worker thread, `fork` copies only the calling thread, and any lock held by another thread stays locked forever in the child, which hangs until the timeout. `spawn` starts a fresh interpreter instead, which costs roughly 0.1 s.
 - The child redirects stdout and stderr to `/dev/null` at the file-descriptor level, so anything the submitted code prints is discarded.
