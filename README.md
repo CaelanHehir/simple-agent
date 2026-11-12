@@ -58,7 +58,7 @@ Put all of this together and the result is an AI trapped in a controlled environ
 
 
 ## Details
-...
+This is where the fun part ends, and the technical explanation begins. In the following sections, we break down how each part of our agentic loop works, the design decisions were made, and what trade-offs we accepted along the way.
 
 ### System Architecture
 We gave a brief explanation of the system architecture in the description, but this section will go deeper into the technical side of things.
