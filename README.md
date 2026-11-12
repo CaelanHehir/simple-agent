@@ -87,9 +87,7 @@ The orchestator fits all of these pieces together:
 4. For a tool call, the MCP server runs the matching Python function outside the sandbox and returns the result, or an error, to the sandbox.
 5. The sandbox returns the output to the agent loop, which adds it to the LLM's context as the observation. The cycle repeats until the task is solved or a limit is hit.
 
-The details of each step are in [Agent Loop Explanation](#agent-loop-explanation) and [Sandbox Design](#sandbox-design).
-
-Since the tools run outside the sandbox, the sandbox's restrictions do not apply to them. Each tool therefore carries its own safeguards, and the server is built to keep the model informed. You can read about how this is done in the [Tool Implementation Details](#tool-implementation-details) section
+The details of each step are in [Agent Loop Explanation](#agent-loop-explanation) and [Sandbox Design](#sandbox-design). Since the tools run outside the sandbox, the sandbox's restrictions do not apply to them. Each tool therefore carries its own safeguards, and the server is built to keep the model informed. You can more read about how this is done in the [Tool Implementation Details](#tool-implementation-details) section.
 
 
 ### Agent Loop Explanation
