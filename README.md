@@ -61,40 +61,35 @@ Put all of this together and the result is an AI trapped in a controlled environ
 ...
 
 ### System Architecture
-We gave a brief description of the structure in the description, but this section will go deeper into the technical side of things.
+We gave a brief explanation of the system architecture in the description, but this section will go deeper into the technical side of things.
 
-Agent Smith is built from four pieces. The LLM decides what to do, the agent loop carries out the conversation, the MCP server offers the tools, and the sandbox makes sure none of those tools can do real damage.
+The Agent is built from four pieces. The LLM decides what to do, the agent loop drives the conversation, the sandbox runs whatever code the LLM writes, and the MCP server runs the tools. The sandbox is the only door to the tools: the LLM never talks to the MCP server directly.
 
 | Component | Role |
 |---|---|
-| **LLM** | Reads the task and the history so far, then produces a thought, some code, or a tool call. It has no direct access to anything: everything it does goes through a tool. |
-| **Agent loop** | The orchestrator and MCP client. It builds the prompt, calls the LLM, forwards the requested tool calls to the MCP server, and feeds the results back into the LLM's context. It also enforces the time and token limits. |
-| **MCP server** | A FastMCP server exposing the tools as plain Python functions. A tool's docstring becomes its description and its type hints become its input schema, so the model sees them as its documentation. |
-| **Sandbox** | The restricted environment where tools actually run: limited filesystem and commands, memory limits, and timeouts. |
+| **LLM** | Reads the task and the history so far, then outputs a thought followed by either a code block or an MCP tool call. It has no direct access to anything. |
+| **Agent loop** | Builds the prompt, calls the LLM, hands the LLM's output to the sandbox, and feeds the resulting observation back into the LLM's context. It also enforces the time and token limits. |
+| **Sandbox** | A restricted environment (limited filesystem and commands, memory limits, timeouts) that executes the LLM's code. It is also where MCP tool calls originate: it sends the request to the MCP server and returns the response. |
+| **MCP server** | A FastMCP server exposing the tools as plain Python functions. A tool's docstring becomes its description and its type hints become its input schema. It runs **outside** the sandbox. |
 
 ```mermaid
 flowchart LR
-    LLM["LLM"] <-->|"messages / tool calls"| Agent["Agent loop<br/>(MCP client)"]
-    Agent <-->|"MCP"| Server["MCP server<br/>(FastMCP)"]
-    Server -->|"run tools"| Sandbox["Sandbox"]
-    Sandbox --> Env[("Testbed<br/>repo or code")]
+    LLM["LLM"] <-->|"thought + code / tool call"| Agent["Agent loop"]
+    Agent <-->|"code / tool call, observation"| Sandbox["Sandbox"]
+    Sandbox <-->|"tool request, result (MCP)"| Server["MCP server<br/>(outside the sandbox)"]
+    Server --> Env[("Testbed<br/>repo or code")]
 ```
 
-#### How the pieces fit together
+The orchestator fits all of these pieces together:
 1. The agent loop sends the task and the list of available tools to the LLM.
-2. The LLM answers with a thought and a tool call (for example `read_file` or `run_tests`).
-3. The agent loop forwards that call to the MCP server, which runs the matching Python function inside the sandbox.
-4. The result, or the error, goes back into the LLM's context as an observation, and the cycle repeats until the task is solved or a limit is hit.
+2. The LLM answers with a thought and one of two things: a code block, an MCP tool call (for example `read_file` or `run_tests`). The code block can also contain MCP tool calls in python code format.
+3. The agent loop passes this to the sandbox. A code block is executed inside the sandbox, under its restrictions. A tool call makes the sandbox send a request to the MCP server.
+4. For a tool call, the MCP server runs the matching Python function outside the sandbox and returns the result, or an error, to the sandbox.
+5. The sandbox returns the output to the agent loop, which adds it to the LLM's context as the observation. The cycle repeats until the task is solved or a limit is hit.
 
 The details of each step are in [Agent Loop Explanation](#agent-loop-explanation) and [Sandbox Design](#sandbox-design).
 
-#### The tool layer
-The MCP server is the only way the LLM can touch the outside world, so it is built to keep the model informed and the environment safe:
-
-- **One module per concern.** Each module ends with a `register(mcp)` function, so a tool set can be added or left out without touching the others (see the module table in [Tool Implementation Details](#tool-implementation-details)).
-- **Two benchmark modes.** File and code-navigation tools are shared. Only the execution tools differ: `exec_tools_swebench.py` works on a real repository (`run_command`, `run_tests`, `get_patch`), while `exec_tools_mbpp.py` checks a candidate solution against a list of assertions.
-- **Predictable output.** Long outputs are truncated with a notice of how much was removed, and failures raise `McpToolError` naming the call that failed and why, so the model can correct itself.
-- **A single execution path.** Every subprocess goes through one helper (`helpers.execute`), so timeouts, process-group kills and output decoding behave the same everywhere.
+Since the tools run outside the sandbox, the sandbox's restrictions do not apply to them. Each tool therefore carries its own safeguards, and the server is built to keep the model informed. You can read about how this is done in the [Tool Implementation Details](#tool-implementation-details) section
 
 
 ### Agent Loop Explanation
