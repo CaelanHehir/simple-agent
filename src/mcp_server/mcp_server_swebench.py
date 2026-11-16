@@ -5,6 +5,7 @@ from mcp.server import MCPServer
 from src.mcp_server.prompts import swebench_prompts
 from src.mcp_server.resources import example_resource
 from src.mcp_server.tools import exec_tools_swebench, file_tools, code_tools
+import os
 
 
 def server_setup() -> MCPServer:
@@ -58,7 +59,9 @@ def run_server(mcp: MCPServer, transport_type: str = "stdio") -> None:
 
 def main() -> None:
     args = sys.argv
-
+    testbed = os.environ.get("TESTBED_PATH")
+    if testbed and os.path.isdir(testbed):
+        os.chdir(testbed)
     if len(args) > 1:
         transport_type = args[1].lower().strip()
     else:

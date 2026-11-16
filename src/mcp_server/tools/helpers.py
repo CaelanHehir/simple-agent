@@ -50,6 +50,8 @@ def execute(command: str | Sequence[str], workdir: str | None = None,
     Raises:
         McpToolError, if the command timed out or caused an error.
     """
+    container_id = os.environ.get("DOCKER_CONTAINER_ID")
+
     if workdir is None:
         workdir = os.environ.get("TESTBED_PATH", ".")
 
@@ -62,6 +64,9 @@ def execute(command: str | Sequence[str], workdir: str | None = None,
         raise McpError("Empty command")
 
     try:
+        if container_id:
+            args = ["docker", "exec", "-w", "/testbed", container_id] + args
+            workdir = None
         proc = subprocess.Popen(
             args, cwd=workdir, shell=False, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

@@ -24,6 +24,9 @@ def search_code(pattern: str, file_pattern: str) -> str:
         McpToolError, if no matching files were found.
     """
     matches = ""
+    testbed = os.environ.get("TESTBED_PATH")
+    if testbed and file_pattern.startswith("/testbed"):
+        file_pattern = file_pattern.replace("/testbed", testbed, 1)
     files = glob.glob(file_pattern, recursive=True)
     for file in files:
         file_path = Path(file)
@@ -90,6 +93,9 @@ def search_function_or_class_definition_in_code(name: str) -> str:
 def find_references(name: str, filepath: str, line: int) -> str:
     tool_used = f"find_references('{name}', '{filepath}', '{line}')"
 
+    testbed = os.environ.get("TESTBED_PATH")
+    if testbed and filepath.startswith("/testbed"):
+        filepath = filepath.replace("/testbed", testbed, 1)
     repo_root = Path.cwd().resolve()
     target = Path(filepath).resolve()
 

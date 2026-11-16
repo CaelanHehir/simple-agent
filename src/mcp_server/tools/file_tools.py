@@ -23,6 +23,9 @@ def list_files(directory: str, pattern: str) -> list[str]:
     Raises:
         McpToolError, if no matching files were found.
     """
+    testbed = os.environ.get("TESTBED_PATH")
+    if testbed and directory.startswith("/testbed"):
+        directory = directory.replace("/testbed", testbed, 1)
     path = Path(directory)
     matches = glob.glob(pattern, root_dir=path)
     if not matches:
@@ -50,6 +53,9 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     start = start_line - 1
     end = end_line - 1
     content = ""
+    testbed = os.environ.get("TESTBED_PATH")
+    if testbed and filepath.startswith("/testbed"):
+        filepath = filepath.replace("/testbed", testbed, 1)
     path = Path(filepath)
     try:
         with open(path, "r") as fd:
@@ -84,6 +90,9 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
     """
     tool_used = f"edit_file('{filepath}', '{old_str}', '{new_str}')"
 
+    testbed = os.environ.get("TESTBED_PATH")
+    if testbed and filepath.startswith("/testbed"):
+        filepath = filepath.replace("/testbed", testbed, 1)
     path = Path(filepath)
 
     if not old_str:

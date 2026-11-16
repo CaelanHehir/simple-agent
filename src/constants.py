@@ -25,7 +25,7 @@ DEFAULT_MEMORY_MB = 512
 MAX_MEMORY_MB = 1024
 
 DEFAULT_STDIO_MBPP_SERVER = "python mcp_tools_mbpp.py"
-DEFAULT_STDIO_SWE_SERVER = "python mcp_tools_swe.py"
+DEFAULT_STDIO_SWE_SERVER = "python mcp_tools_swebench.py"
 
 # SANDBOX PROCESS
 CHILD_CLOSE_TIMEOUT_SECONDS = 2
@@ -99,3 +99,5 @@ Examples:
 
 BENCH_MBPP = (10, 6000, 1500, 120000)
 BENCH_SWE = (30, 300000, 10000, 900000)
+
+TESTBED_PATH = "/tmp/test_bed"

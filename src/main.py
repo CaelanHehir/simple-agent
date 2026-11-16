@@ -25,6 +25,7 @@ from prompts import (
                      SWEBENCH_USER_PROMPT
                     )
 from llm.data_class import MBPPTaskInput, SolutionOutput, SWEBenchTaskInput
+from docker_comp.docker_create import Docker
 
 
 class AgentCLI:
@@ -102,19 +103,19 @@ class AgentCLI:
                 f"for {model_cls.__name__}: {errors}"
             ) from e
 
-    def prompt(self, bench, task):
+    def prompt(self, bench):
         if bench == "mbpp":
             self.prompt_sys = MBPP_SYSTEM_PROMPT
             self.prompt_user = MBPP_USER_PROMPT_TEMPLATE.format(
-                task_description=task.task_definition,
-                test_list=task.test_list
+                task_description=self.task.task_definition,
+                test_list=self.task.test_list
                 )
         elif bench == "swebench":
             self.prompt_sys = SWEBENCH_SYSTEM_PROMPT
             self.prompt_user = SWEBENCH_USER_PROMPT.format(
-                problem_statement=task.problem_statement,
-                eval_script=task.eval_script,
-                hints_text=task.hints_text
+                problem_statement=self.task.problem_statement,
+                eval_script=self.task.eval_script,
+                hints_text=self.task.hints_text
                 )
 
     def agent_swebench(
@@ -142,9 +143,12 @@ class AgentCLI:
                             SWEBENCH_REQUIRED_TOOLS,
                             DEFAULT_STDIO_SWE_SERVER,
                             )
-            with self.sandbox:
-                self.llm.agent_loop(BENCH_SWE, self.sandbox.execute)
-            self.output(self.llm, output)
+            try:
+                with self.sandbox:
+                    self.llm.agent_loop(BENCH_SWE, self.sandbox.execute)
+                self.output(self.llm, output)
+            finally:
+                self.docker.exit_docker()
         except (ValueError, FileNotFoundError, OSError) as e:
             print(f"[Argument Error] {e}", file=sys.stderr)
             sys.exit(1)
@@ -202,24 +206,39 @@ class AgentCLI:
                    server
                    ):
         self._validate_args(task_file, output, model_name, provider_url)
-        task = self._load_task(task_file, taskinput)
-        self.solution_out = SolutionOutput(
-                                            task_id=str(task.task_id),
-                                            benchmark=bench,
-                                            success=False,
-                                            solution="",
-                                            iterations=0,
-                                            total_requests=0,
-                                            total_input_tokens=0,
-                                            total_output_tokens=0,
-                                            total_time_seconds=0.0,
-                                            steps=[],
-                                            )
+        self.task = self._load_task(task_file, taskinput)
+        if bench == "mbpp":
+            self.solution_out = SolutionOutput(
+                                                task_id=str(self.task.task_id),
+                                                benchmark=bench,
+                                                success=False,
+                                                solution="",
+                                                iterations=0,
+                                                total_requests=0,
+                                                total_input_tokens=0,
+                                                total_output_tokens=0,
+                                                total_time_seconds=0.0,
+                                                steps=[],
+                                                )
+        else:
+            self.solution_out = SolutionOutput(
+                                               task_id=str(self.task.instance_id),
+                                               benchmark=bench,
+                                               success=False,
+                                               solution="",
+                                               iterations=0,
+                                               total_requests=0,
+                                               total_input_tokens=0,
+                                               total_output_tokens=0,
+                                               total_time_seconds=0.0,
+                                               steps=[],
+                                               )
+            self.docker = Docker(self.task.docker_image, self.task.eval_script)
         self.sandbox = Sandbox(
-                          config=SandboxConfig(required_tools=sorted(tools)),
-                          mcp_server=shlex.split(server)
-                         )
-        self.prompt(bench, task)
+                               config=SandboxConfig(required_tools=sorted(tools)),
+                               mcp_server=shlex.split(server)
+                               )
+        self.prompt(bench)
         self.llm = LLM_Manager(
                                model_name, provider_url,
                                self.solution_out,

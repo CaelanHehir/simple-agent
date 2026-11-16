@@ -11,6 +11,7 @@ from typing import Any, Callable, ParamSpec, TypeVar, Awaitable, Concatenate
 from src.constants import HTTP_CONNECT_TIMEOUT
 from src.errors import McpError, McpClientError
 from src.sandbox.models import ToolSpec
+import os
 
 
 T = TypeVar("T")
@@ -93,7 +94,8 @@ class McpClient:
         try:
             if self.transport_type == "stdio":
                 params = StdioServerParameters(command=self.executable,
-                                               args=self.args)
+                                               args=self.args,
+                                               env=dict(os.environ))
                 context = stdio_client(params)
                 read, write = await stack.enter_async_context(context)
             else:
