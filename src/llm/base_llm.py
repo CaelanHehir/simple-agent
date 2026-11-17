@@ -1,4 +1,3 @@
-import json
 import os
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -9,12 +8,14 @@ import time
 from formatting import multi_formatter
 from sandbox.models import ExecutionResult
 
+
 class LLM_Manager:
     def __init__(self, name: str, base_url: str, solution_out, pr_sys, pr_us):
         self.base_url = base_url
         self.so_out = solution_out
         self.pr_sys = pr_sys
         self.pr_us = pr_us
+        self.context = ""
         self.list_step = []
         self.step = 1
         self.retries = 0
@@ -31,7 +32,7 @@ class LLM_Manager:
         self.current = [self.step, self.in_tk, self.ou_tk, self.clock]
 
     def get_keys_from_url(self):
-        load_dotenv()
+        load_dotenv(override=True)
         if "groq" in self.base_url:
             raw = os.getenv("GROQ_API_KEY")
         elif "openrouter" in self.base_url:
@@ -46,7 +47,8 @@ class LLM_Manager:
         try:
             self.client = OpenAI(
                 base_url=self.base_url,
-                api_key=self.api_keys[self.current_idx]
+                api_key=self.api_keys[self.current_idx],
+                max_retries=0
             )
         except openai.AuthenticationError:
             self.rotate_key()
@@ -63,19 +65,19 @@ class LLM_Manager:
         try:
             start_time = time.perf_counter()
             if context:
-                mess=[
+                mess = [
                                 {"role": "system", "content": self.pr_sys},
                                 {
-                                "role": "user",
-                                "content": self.pr_us + "context: " + context
+                                 "role": "user",
+                                 "content": self.pr_us + "context: " + context
                                 }
                             ]
             else:
-                mess=[
+                mess = [
                                 {"role": "system", "content": self.pr_sys},
                                 {
-                                "role": "user",
-                                "content": self.pr_us
+                                 "role": "user",
+                                 "content": self.pr_us
                                 }
                             ]
             response = self.client.chat.completions.create(
@@ -104,9 +106,27 @@ class LLM_Manager:
             return response.choices[0].message.content
         except (
                 openai.RateLimitError,
+                ) as e:
+            print(
+                f"[Rotation] Clé #{self.current_idx + 1}/{len(self.api_keys)} "
+                f"a échoué ({type(e).__name__}: {e}), passage à la suivante..."
+            )
+            self.rotate_key()
+            time.sleep(10)
+            return self.generate_response(context, bench)
+        except (
+                openai.RateLimitError,
                 openai.BadRequestError,
-                openai.APIConnectionError
-                ):
+                openai.APIConnectionError,
+                openai.APIStatusError,
+                ) as e:
+            print(
+                f"[Rotation] Clé #{self.current_idx + 1}/{len(self.api_keys)} "
+                f"a échoué ({type(e).__name__}: {e}), passage à la suivante..."
+            )
+            if getattr(e, "status_code", None) == 413 and context:
+                context = context[len(context) // 2:]
+                self.context = context
             self.rotate_key()
             self.retries += 1
             return self.generate_response(context, bench)
@@ -121,16 +141,44 @@ class LLM_Manager:
             return True
         return False
 
+    def build_context_prompt(self, raw_output: str,
+                             sandbox_res: ExecutionResult) -> str:
+        obs_parts = []
+        if sandbox_res.stdout:
+            obs_parts.append(sandbox_res.stdout.rstrip("\n"))
+        if sandbox_res.llm_feedback:
+            obs_parts.append(sandbox_res.llm_feedback.rstrip("\n"))
+        observation = "\n".join(obs_parts) if obs_parts else "(no output)"
+        if len(observation) > 2500:
+            observation = (
+                observation[:1200]
+                + "\n...[truncated]...\n"
+                + observation[-1200:]
+            )
+
+        step_block = (
+            f"\n\n--- Step {self.step - 1} ---\n"
+            f"{raw_output.strip()}\n"
+            f"Observation:\n{observation}"
+        )
+        self.context += step_block
+        if len(self.context) > 8000:
+            self.context = "...[earlier steps truncated]...\n" + self.context[-8000:]
+        return self.context
+
     def agent_loop(self, bench, sandbox):
         sandbox_res = None
         while not self.stop(bench):
-            if sandbox_res:
-                raw = self.generate_response(sandbox_res.llm_feedback, bench)
-            else:
-                raw = self.generate_response("", bench)
+            raw = self.generate_response(self.context, bench)
             print(raw)
             res = multi_formatter(raw)
             sandbox_res = sandbox(str(res))
+            self.build_context_prompt(raw, sandbox_res)
+            if self.list_step:
+                self.list_step[-1].sandbox_input = str(res)
+                self.list_step[-1].sandbox_output = (
+                    sandbox_res.stdout + sandbox_res.llm_feedback
+                )
             if sandbox_res.final_answer:
                 print("finished")
                 break

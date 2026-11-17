@@ -249,7 +249,7 @@ class AgentCLI:
 
 
 def main() -> None:
-    load_dotenv()
+    load_dotenv(override=True)
     if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) == 1:
         print(HELP_TEXT_CLI)
         sys.exit(0)

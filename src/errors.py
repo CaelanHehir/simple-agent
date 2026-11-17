@@ -1,3 +1,6 @@
+from mcp.server.mcpserver.exceptions import ToolError as McpServerToolError
+
+
 class AgentError(Exception):
     pass
 
@@ -11,7 +14,7 @@ class McpClientError(McpError):
     pass
 
 
-class McpToolError(McpError):
+class McpToolError(McpError, McpServerToolError):
     def __init__(self, tool_called: str, error_message: str):
         super().__init__()
 
