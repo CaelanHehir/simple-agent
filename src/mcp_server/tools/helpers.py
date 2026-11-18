@@ -65,7 +65,18 @@ def execute(command: str | Sequence[str], workdir: str | None = None,
 
     try:
         if container_id:
-            args = ["docker", "exec", "-w", "/testbed", container_id] + args
+            if not isinstance(command, str):
+                cmd_str = " ".join(shlex.quote(a) for a in args)
+            else:
+                cmd_str = command
+            env_cmd = (
+                "export PATH=/opt/miniconda3/envs/testbed/bin:"
+                "/opt/miniconda3/bin:$PATH; " + cmd_str
+            )
+            args = [
+                "docker", "exec", "-w", "/testbed",
+                container_id, "bash", "-c", env_cmd
+            ]
             workdir = None
         proc = subprocess.Popen(
             args, cwd=workdir, shell=False, stdin=subprocess.DEVNULL,

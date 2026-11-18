@@ -123,7 +123,7 @@ Built into the sandbox (not an MCP tool): final_answer(answer: str). Submit with
 Tool notes:
 - read_file returns lines as `<number>: <content>`. When you copy text into edit_file, drop the `<number>: ` prefix and keep the indentation exactly.
 - search_code and the definition/reference finders return `/abs/path.py:<line> <content>`. Use distinctive strings (error message, function name) rather than common words.
-- edit_file(filepath, old_str, new_str) replaces ONE exact occurrence. If it reports no match or several matches, re-read the lines and include one or two neighbouring lines to make old_str unique. Always read its Observation: if it reports a syntax or lint error, fix it immediately.
+- edit_file(filepath, old_str, new_str) replaces ONE exact occurrence and runs syntax/flake8 checks immediately after each call. Never split related changes (e.g. changing a function signature and its body, or adding/removing variables) across two separate edit_file calls, or the first call will fail with an undefined-name (F821) or unused-variable lint error: replace the entire contiguous block in a SINGLE edit_file call. If it reports no match or several matches, re-read the lines and include one or two neighbouring lines to make old_str unique. Always read its Observation: if it reports a syntax or lint error, fix it immediately.
 - run_tests() runs the full evaluation script and can be long. Always print only its tail, e.g. `out = str(run_tests()); print(out[-1200:])`.
 - get_patch() returns the unified git diff of your changes. An empty patch means you have not changed anything: do not submit it.
 

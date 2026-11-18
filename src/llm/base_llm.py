@@ -111,11 +111,10 @@ class LLM_Manager:
                 f"[Rotation] Clé #{self.current_idx + 1}/{len(self.api_keys)} "
                 f"a échoué ({type(e).__name__}: {e}), passage à la suivante..."
             )
-            self.rotate_key()
             time.sleep(10)
+            self.rotate_key()
             return self.generate_response(context, bench)
         except (
-                openai.RateLimitError,
                 openai.BadRequestError,
                 openai.APIConnectionError,
                 openai.APIStatusError,
@@ -170,7 +169,7 @@ class LLM_Manager:
         sandbox_res = None
         while not self.stop(bench):
             raw = self.generate_response(self.context, bench)
-            print(raw)
+            print('\n' + f"output llm: {raw}")
             res = multi_formatter(raw)
             sandbox_res = sandbox(str(res))
             self.build_context_prompt(raw, sandbox_res)

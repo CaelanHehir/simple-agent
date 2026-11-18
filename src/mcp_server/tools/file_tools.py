@@ -71,7 +71,7 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     return content
 
 
-def edit_file(filepath: str, old_str: str, new_str: str) -> None:
+def edit_file(filepath: str, old_str: str, new_str: str) -> str:
     """ Replace the first occurrence of string in a file with a new string.
     There should be a single occurrence of old_str in the file.
 
@@ -132,17 +132,29 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> None:
             os.remove(tmp_name)
             raise McpToolError(tool_used, error_msg)
 
-        # Check temp file for lint errors
+        # Check temp file for lint errors (only fail on newly introduced ones)
+        before_lint = subprocess.run(["flake8", str(path)],
+                                     capture_output=True, text=True)
+        before_rules = {
+            line.split(":", 3)[-1].strip()
+            for line in before_lint.stdout.splitlines()
+            if ":" in line
+        }
         result = subprocess.run(["flake8", tmp_name],
                                 capture_output=True, text=True)
-        res_output = result.stdout
-        if result.returncode != 0:
+        new_errors = [
+            line for line in result.stdout.splitlines()
+            if ":" in line and line.split(":", 3)[-1].strip() not in before_rules
+        ]
+        if new_errors:
             os.remove(tmp_name)
+            res_output = "\n".join(new_errors)
             raise McpToolError(tool_used, "Edit introduced lint errors:"
                                f"\n{res_output}")
 
     # Replace original file with temp file
     os.replace(tmp_name, path)
+    return f"OK: 1 replacement in {filepath} (syntax check passed)"
 
 
 def register(mcp: MCPServer) -> None:

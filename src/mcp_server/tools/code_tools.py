@@ -27,6 +27,8 @@ def search_code(pattern: str, file_pattern: str) -> str:
     testbed = os.environ.get("TESTBED_PATH")
     if testbed and file_pattern.startswith("/testbed"):
         file_pattern = file_pattern.replace("/testbed", testbed, 1)
+    elif "/" not in file_pattern and not file_pattern.startswith("**"):
+        file_pattern = f"**/{file_pattern}"
     files = glob.glob(file_pattern, recursive=True)
     for file in files:
         file_path = Path(file)

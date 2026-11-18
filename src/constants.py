@@ -1,10 +1,10 @@
 # MCP SERVER CONFIG
-TOOL_TIMEOUT = 5
+TOOL_TIMEOUT = 20
 HTTP_CONNECT_TIMEOUT = 3.0
 MAX_FUNCTION_OUTPUT_LENGTH = 10000
 
 # TOOL CONFIG
-TOOL_CALL_TIMEOUT = 10  # must be strictly > TOOL_TIMEOUT
+TOOL_CALL_TIMEOUT = 25  # must be strictly > TOOL_TIMEOUT
 SANITIZED_TOOL_PREFIX = "tool_"
 
 # mandatory server tools per benchmark (subject › Tools), server names

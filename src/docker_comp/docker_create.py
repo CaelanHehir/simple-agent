@@ -10,7 +10,7 @@ class Docker:
         self.init_docker(dck_img, eval_script)
 
     def init_docker(self, dck_img, eval_script):
-        if os.path.isdir(TESTBED_PATH) : 
+        if os.path.isdir(TESTBED_PATH):
             shutil.rmtree(TESTBED_PATH)
         os.makedirs(TESTBED_PATH)
         with open(f"{TESTBED_PATH}/eval.sh", "w", encoding="utf-8") as f:

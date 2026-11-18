@@ -29,9 +29,7 @@ def run_command(command: str, workdir: str | None = None) -> str:
         raise McpToolError(f"run_command('{command}', '{workdir}')",
                            f"Timed out after {TOOL_TIMEOUT}s")
 
-    if result["return_code"] != 0:
-        return result["stderr"]
-    return result["stdout"]
+    return f"stdout: {result['stdout']}\nstderr: {result['stderr']}"
 
 
 @truncate_output
@@ -59,9 +57,7 @@ def run_tests() -> str:
     if result["timed_out"]:
         raise McpToolError("run_tests()", F"Timed out after {TOOL_TIMEOUT}s")
 
-    if result["return_code"] != 0:
-        return result["stderr"]
-    return result["stdout"]
+    return f"stdout: {result['stdout']}\nstderr: {result['stderr']}"
 
 
 def get_patch() -> str:
@@ -88,6 +84,8 @@ def get_patch() -> str:
     except McpError as e:
         raise McpToolError("get_patch()", e)
 
+    if not patch_result["stdout"]:
+        return "No changes made."
     return patch_result["stdout"]
 
 
