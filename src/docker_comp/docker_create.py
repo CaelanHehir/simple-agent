@@ -1,6 +1,6 @@
 import docker
 import os
-from constants import TESTBED_PATH
+from src.constants import TESTBED_PATH
 import shutil
 
 
@@ -14,7 +14,7 @@ class Docker:
             shutil.rmtree(TESTBED_PATH)
         os.makedirs(TESTBED_PATH)
         with open(f"{TESTBED_PATH}/eval.sh", "w", encoding="utf-8") as f:
-            f.write(eval_script)
+            f.write(eval_script.replace("set -uxo pipefail", "set -uo pipefail"))
         # detache permet de lancer le cont en tache de fond et on lui met une commande qui while True
         self.container = self.client.containers.run(
             image=dck_img,
@@ -25,7 +25,8 @@ class Docker:
         )
         self.container.exec_run(["bash", "-c",
                                  "mv /tnc/testbed/eval.sh /eval.sh && chmod +x /eval.sh && cp -a /testbed/. /tnc/testbed/ && "
-                                 "rm -rf /testbed && ln -s /tnc/testbed /testbed"])
+                                 "rm -rf /testbed && ln -s /tnc/testbed /testbed && "
+                                 "git -C /testbed config core.fileMode false"])
         os.environ["DOCKER_CONTAINER_ID"] = self.container.id
         os.environ["TESTBED_PATH"] = TESTBED_PATH
     

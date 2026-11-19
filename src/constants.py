@@ -66,7 +66,7 @@ FORBIDDEN_ATTRIBUTES = frozenset({
 })
 
 HELP_TEXT_CLI = """Usage:
-  python -m src <command> --task_file=<path> --output=<path> \\
+  python main.py <command> --task_file=<path> --output=<path> \\
       --model_name=<model> --provider_url=<url>
 
 Commands:
@@ -84,13 +84,13 @@ Required Arguments:
                     (e.g., https://api.groq.com/openai/v1)
 
 Examples:
-  python -m src agent_mbpp \\
+  python main.py agent_mbpp \\
       --task_file=task_mbpp.json \\
       --output=solution_mbpp.json \\
       --model_name="openai/gpt-oss-120b" \\
       --provider_url="https://api.groq.com/openai/v1"
 
-  python -m src agent_swebench \\
+  python main.py agent_swebench \\
       --task_file=task_swebench.json \\
       --output=solution_swe.json \\
       --model_name="qwen/qwen3-235b-a22b-2507" \\

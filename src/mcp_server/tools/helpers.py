@@ -24,9 +24,10 @@ def truncate_output(func: Callable) -> Callable:
         # Truncate output with explicit message
         if output_len > max_len:
             removed = output_len - max_len
-            output = output[:max_len - 1]
-            output += ("...\nOutput was truncated to fit maximum allowed "
-                       f"size ({max_len}). Removed {removed} characters.")
+            output = output[output_len - max_len:]
+            output = (f"...\nOutput was truncated to fit maximum allowed "
+                      f"size ({max_len}). Removed {removed} characters."
+                      f"\n{output}")
         return output
     return truncation
 

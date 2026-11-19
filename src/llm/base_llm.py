@@ -3,10 +3,10 @@ from dotenv import load_dotenv
 from openai import OpenAI
 import openai
 from datetime import datetime
-from llm.data_class import StepMetrics
+from src.llm.data_class import StepMetrics
 import time
-from formatting import multi_formatter
-from sandbox.models import ExecutionResult
+from src.formatting import multi_formatter
+from src.sandbox.models import ExecutionResult
 
 
 class LLM_Manager:
@@ -111,7 +111,7 @@ class LLM_Manager:
                 f"[Rotation] Clé #{self.current_idx + 1}/{len(self.api_keys)} "
                 f"a échoué ({type(e).__name__}: {e}), passage à la suivante..."
             )
-            time.sleep(10)
+            time.sleep(5)
             self.rotate_key()
             return self.generate_response(context, bench)
         except (
@@ -161,27 +161,32 @@ class LLM_Manager:
             f"Observation:\n{observation}"
         )
         self.context += step_block
-        if len(self.context) > 8000:
-            self.context = "...[earlier steps truncated]...\n" + self.context[-8000:]
+        if len(self.context) > 10000:
+            self.context = "...[earlier steps truncated]...\n" + self.context[-10000:]
         return self.context
 
     def agent_loop(self, bench, sandbox):
         sandbox_res = None
-        while not self.stop(bench):
-            raw = self.generate_response(self.context, bench)
-            print('\n' + f"output llm: {raw}")
-            res = multi_formatter(raw)
-            sandbox_res = sandbox(str(res))
-            self.build_context_prompt(raw, sandbox_res)
-            if self.list_step:
-                self.list_step[-1].sandbox_input = str(res)
-                self.list_step[-1].sandbox_output = (
-                    sandbox_res.stdout + sandbox_res.llm_feedback
-                )
-            if sandbox_res.final_answer:
-                print("finished")
-                break
-        self.record_solution(sandbox_res)
+        try:
+            while not self.stop(bench):
+                try:
+                    raw = self.generate_response(self.context, bench)
+                except KeyError:
+                    break
+                print('\n' + f"output llm: {raw}")
+                res = multi_formatter(raw)
+                sandbox_res = sandbox(str(res))
+                self.build_context_prompt(raw, sandbox_res)
+                if self.list_step:
+                    self.list_step[-1].sandbox_input = str(res)
+                    self.list_step[-1].sandbox_output = (
+                        sandbox_res.stdout + sandbox_res.llm_feedback
+                    )
+                if sandbox_res.final_answer:
+                    print("finished")
+                    break
+        finally:
+            self.record_solution(sandbox_res)
 
     def record_solution(self, sandbox_res=None):
         if sandbox_res and sandbox_res.final_answer is not None:

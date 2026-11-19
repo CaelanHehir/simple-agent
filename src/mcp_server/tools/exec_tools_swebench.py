@@ -47,7 +47,7 @@ def run_tests() -> str:
         McpToolError, if an error occurred while attempting to run the script.
     """
     testbed = os.environ.get("TESTBED_PATH")
-    script = "/eval.sh"
+    script = "/eval.sh" if os.environ.get("DOCKER_CONTAINER_ID") else "eval.sh"
     if not testbed:
         return ("ERROR: no eval script configured (eval.sh missing).")
     try:
