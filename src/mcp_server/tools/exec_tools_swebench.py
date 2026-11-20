@@ -57,7 +57,7 @@ def run_tests() -> str:
     if result["timed_out"]:
         raise McpToolError("run_tests()", F"Timed out after {TOOL_TIMEOUT}s")
 
-    return f"stdout: {result['stdout']}\nstderr: {result['stderr']}"
+    return f"stderr: {result['stderr']}\nstdout: {result['stdout']}"
 
 
 def get_patch() -> str:

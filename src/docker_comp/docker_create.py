@@ -7,6 +7,7 @@ import shutil
 class Docker:
     def __init__(self, dck_img: str, eval_script: str):
         self.client = docker.from_env()
+        self.container = None
         self.init_docker(dck_img, eval_script)
 
     def init_docker(self, dck_img, eval_script):
@@ -23,13 +24,21 @@ class Docker:
             command="tail -f /dev/null",
             volumes={TESTBED_PATH: {"bind": "/tnc/testbed", "mode": "rw"}}
         )
-        self.container.exec_run(["bash", "-c",
-                                 "mv /tnc/testbed/eval.sh /eval.sh && chmod +x /eval.sh && cp -a /testbed/. /tnc/testbed/ && "
-                                 "rm -rf /testbed && ln -s /tnc/testbed /testbed && "
-                                 "git -C /testbed config core.fileMode false"])
+        try:
+            self.container.exec_run(["bash", "-c",
+                                     "mv /tnc/testbed/eval.sh /eval.sh && chmod +x /eval.sh && cp -a /testbed/. /tnc/testbed/ && "
+                                     "rm -rf /testbed && ln -s /tnc/testbed /testbed && "
+                                     "git -C /testbed config core.fileMode false"])
+        except BaseException:
+            self.exit_docker()
+            raise
         os.environ["DOCKER_CONTAINER_ID"] = self.container.id
         os.environ["TESTBED_PATH"] = TESTBED_PATH
-    
+
     def exit_docker(self):
-        self.container.stop(timeout=2)
-        self.container.remove(force=True)
+        if self.container is not None:
+            try:
+                self.container.remove(force=True)
+            except Exception:
+                pass
+            self.container = None

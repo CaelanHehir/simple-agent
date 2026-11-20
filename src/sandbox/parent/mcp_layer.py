@@ -62,7 +62,7 @@ class McpLayer:
         """
         """
 
-        result = self._portal.call(
+        future = self._portal.start_task_soon(
             partial(
                 self._client.get_session().call_tool,
                 read_timeout_seconds=TOOL_CALL_TIMEOUT
@@ -70,6 +70,11 @@ class McpLayer:
             name,
             args
         )
+        try:
+            result = future.result()
+        except BaseException:
+            future.cancel()
+            raise
 
         if not isinstance(result, CallToolResult):
             raise TypeError(

@@ -20,6 +20,8 @@ class CodeOutput(ParsedOutput):
         self.code_block = code_block
         if self.code_block:
             self.interpreted = True
+        if "final_answer("")" in self.code_block:
+            self.code_block.replace("final_answer("")", "final_answer(get_patch())")
 
     def __str__(self) -> str:
         return self.code_block

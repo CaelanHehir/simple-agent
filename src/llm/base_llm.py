@@ -82,7 +82,8 @@ class LLM_Manager:
                             ]
             response = self.client.chat.completions.create(
                 model=self.name,
-                messages=mess
+                messages=mess,
+                reasoning_effort="low"
                 )
             self.in_tk += response.usage.prompt_tokens
             self.ou_tk += response.usage.completion_tokens
@@ -175,6 +176,8 @@ class LLM_Manager:
                     break
                 print('\n' + f"output llm: {raw}")
                 res = multi_formatter(raw)
+                if "final_answer("")" in str(res):
+                    str(res).replace("final_answer("")", "final_answer(get_patch())")
                 sandbox_res = sandbox(str(res))
                 self.build_context_prompt(raw, sandbox_res)
                 if self.list_step:

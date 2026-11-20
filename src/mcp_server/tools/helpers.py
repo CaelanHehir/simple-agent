@@ -96,6 +96,12 @@ def execute(command: str | Sequence[str], workdir: str | None = None,
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        raise
     return {"stdout": None, "stderr": None,
             "return_code": proc.returncode,
             "timed_out": True}
