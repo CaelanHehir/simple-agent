@@ -1,47 +1,260 @@
 *This project has been created as part of the 42 curriculum by bturro, shapetit, chehir*
 
-# Introduction
+# Agent Smith
+We've all heard about the bleak possibility of humanity creating an AI that ends up going rogue and trying to kill us all. We've read the books, we've watched the movies, we know that artificial intelligence is a potentially dangerous technology and that we should tread with caution.
+
+Today, when people talk about AI, they're usually referring to a *specific type* of AI called Large Language Models, or LLMs for short, which are neural networks that (more or less) predict the next word in a given context. This may not sound like much, but an LLM with a good set of instructions can do all sorts of handy things, like answer questions, do people's homework, or count how many 'r's are in the word "strawberry" with 90% accuracy.
+
+What's more is that on top of being super useful, they're also relatively safe! There is no risk of LLMs taking over the world or sending evil robots back in time to kill us, because they have no way of interacting with the outside world.
+
+... It'd be pretty cool if they did though, wouldn't it?
+
+
+## Table of Contents
+- [Description](#description)
+- [Instructions](#instructions)
+- [Details](#details)
+  - [System Architecture](#system-architecture)
+  - [Agent Loop Explanation](#agent-loop-explanation)
+  - [Sandbox Design](#sandbox-design)
+  - [Tool Implementation Details](#tool-implementation-details)
+    - [Shared behaviour](#shared-behaviour)
+    - [File tools](#file-tools)
+    - [Code navigation tools](#code-navigation-tools)
+    - [Execution tools (SWE-bench)](#execution-tools-swe-bench)
+    - [Execution tools (MBPP)](#execution-tools-mbpp)
+  - [Benchmark Results & Analysis](#benchmark-results--analysis)
+- [Resources](#resources)
+  - [Research](#research)
+  - [Documentation](#documentation)
+  - [AI Usage](#ai-usage)
+
+
+
+## Description
+> "For science. You monster." - GLaDOS, *Portal 2*
+
+Our goal for this project is to build an autonomous AI agent capable of reasoning, generating, executing, and iterating on code to solve programming challenges in a secure, sandboxed environment. That's a whole lot of technical jargon just to say that we're giving an LLM access to our computer, but *safely*. We need to create a system that allows an LLM to interact with the outside world, and this system is called an Agent. An Agent Smith, if you will... Perchance.
+
+For this to work, we will need three super special ingredients:
+- An **LLM**, to generate responses, code, and tool calls
+- An **MCP server**, to provide tools for the LLM
+- A **sandbox**, to impose restrictions on the LLM (limited filesystem and commands, memory use limits, etc...)
+
+These three components are used to create the agentic loop:
+- **Thought**: The LLM thinks about the task it's been given, and what it needs to do next
+- **Code**: It outputs a code block that it would like to run
+- **Observation**: The code is executed by the sandbox, and the output is fed back into the LLM's context
+
+This repeats until the task is solved, or the model exceeds the time (or token) limit.
+
+Put all of this together and the result is an AI trapped in a controlled environment from which it can't escape, while we freely use it for our benefit. Sounds kind of familiar...
+
+
+
+## Instructions
 ...
 
 
 
-# Description
-An autonomous AI agent capable of reasoning, generating, executing, and iterating on code to solve programming challenges in a secure, sandboxed environment.
+## Details
+This is where the fun part ends, and the technical explanation begins. In the following sections, we break down how each part of our agentic loop works, the design decisions we made, and what trade-offs we accepted along the way.
+
+### System Architecture
+We gave a brief explanation of the system architecture in the description, but this section will go deeper into the technical side of things.
+
+The Agent is built from four pieces. The LLM decides what to do, the agent loop drives the conversation, the sandbox runs whatever code the LLM writes, and the MCP server runs the tools. The sandbox is the only door to the tools: the LLM never talks to the MCP server directly.
+
+| Component | Role |
+|---|---|
+| **LLM** | Reads the task and the history so far, then outputs a thought followed by either a code block or an MCP tool call. It has no direct access to anything. |
+| **Agent loop** | Builds the prompt, calls the LLM, hands the LLM's output to the sandbox, and feeds the resulting observation back into the LLM's context. It also enforces the time and token limits. |
+| **Sandbox** | A restricted environment (limited filesystem and commands, memory limits, timeouts) that executes the LLM's code. It is also where MCP tool calls originate: it sends the request to the MCP server and returns the response. |
+| **MCP server** | A FastMCP server exposing the tools as plain Python functions. A tool's docstring becomes its description and its type hints become its input schema. It runs **outside** the sandbox. |
+
+```mermaid
+flowchart LR
+    LLM["LLM"] <-->|"thought + code / tool call"| Agent["Agent loop"]
+    Agent <-->|"code / tool call, observation"| Sandbox["Sandbox"]
+    Sandbox <-->|"tool request, result (MCP)"| Server["MCP server<br/>(outside the sandbox)"]
+    Server --> Env[("Testbed<br/>repo or code")]
+```
+
+The orchestator fits all of these pieces together:
+1. The agent loop sends the task and the list of available tools to the LLM.
+2. The LLM answers with a thought and one of two things: a code block, an MCP tool call (for example `read_file` or `run_tests`). The code block can also contain MCP tool calls in python code format.
+3. The agent loop passes this to the sandbox. A code block is executed inside the sandbox, under its restrictions. A tool call makes the sandbox send a request to the MCP server.
+4. For a tool call, the MCP server runs the matching Python function outside the sandbox and returns the result, or an error, to the sandbox.
+5. The sandbox returns the output to the agent loop, which adds it to the LLM's context as the observation. The cycle repeats until the task is solved or a limit is hit.
+
+The details of each step are in [Agent Loop Explanation](#agent-loop-explanation) and [Sandbox Design](#sandbox-design). Since the tools run outside the sandbox, the sandbox's restrictions do not apply to them. Each tool therefore carries its own safeguards, and the server is built to keep the model informed. You can more read about how this is done in the [Tool Implementation Details](#tool-implementation-details) section.
 
 
+### Agent Loop Explanation
+...
 
-# Instructions
+
+### Sandbox Design
+...
+
+
+### Tool Implementation Details
+The tools are plain Python functions exposed through a FastMCP server. Each module ends with a `register(mcp)` function that adds its functions with `mcp.tool()`. FastMCP builds each tool's description from the function's docstring and its input schema from the type hints, so a tool's docstring is what the model sees as its documentation.
+
+| Module | Tools |
+|---|---|
+| `file_tools.py` | `list_files`, `read_file`, `edit_file` |
+| `code_tools.py` | `search_code`, `search_function_or_class_definition_in_code`, `find_references` |
+| `exec_tools_swebench.py` | `run_command`, `run_tests`, `get_patch` |
+| `exec_tools_mbpp.py` | `run_tests` (MBPP version) |
+| `helpers.py` | helper functions for the tools |
+
+#### Shared behaviour
+**Output truncation:** Some tools can return very large chunks of text. To reduce token usage, we implemented a custom wrapper function `@truncate_output` for these tools. Whenever a wrapped function outputs a string that exceeds `MAX_FUNCTION_OUTPUT_LENGTH`, it is cut and a notice saying how many characters were removed is appended, so the model knows the output is incomplete. The decorator uses `functools.wraps`, which keeps the wrapped function's signature and docstring, so FastMCP still generates the right schema.
+
+**Errors:** Failures raise `McpToolError`, built from a string reproducing the call that failed (for example `edit_file('a.py', 'old', 'new')`) plus the reason. The model therefore sees which call went wrong and why.
+
+**Command execution:** All subprocesses go through one helper (`helpers.execute`):
+- Strings are split with `shlex.split` and run with `shell=False`. Pipes, redirects, globs and variables are therefore not interpreted.
+- `stdin` is `/dev/null`, so a command that waits for input cannot hang.
+- The child runs in its own session. On timeout the whole process group is killed with `SIGKILL`, which also takes down anything the command spawned.
+- Output is decoded as UTF-8 with `errors="replace"`, so binary output cannot crash the decode.
+- The default working directory is `$TESTBED_PATH`, falling back to `.`.
+
+#### File tools
+##### `list_files(directory, pattern)`
+- Uses `glob.glob(pattern, root_dir=directory)`, so the pattern is relative to `directory`.
+- The glob is non-recursive, so `**` behaves like `*`. `**/*.py` matches only files exactly one directory down.
+- Returns paths prefixed with `directory`.
+
+##### `read_file(filepath, start_line, end_line)`
+- Line numbers are 1-based and `end_line` is inclusive. Out-of-range values are clamped.
+- Every line is prefixed with its number (`12.<tab>content`), so the model can refer to exact lines when editing.
+- A range entirely past the end of the file returns an empty string.
+
+##### `edit_file(filepath, old_str, new_str)`
+- Exact-match replacement. It refuses an empty `old_str`, zero matches, or more than one match, and the error reports the match count. Requiring a unique match stops the model from silently editing the wrong place.
+- The new content is written to a temporary file in the same directory, the original file's permission bits are copied onto it with `shutil.copymode`, and it is swapped in with `os.replace` only after validation. A rejected edit never touches the original, and an edited script keeps its executable bit.
+- For `.py` files, validation has two stages: `ast.parse` (syntax errors are reported with the line number, the offending line and a `^` pointer) and then `flake8` restricted to serious errors (`--select=E9,F63,F7,F82`: syntax errors, misused `assert`/`is`/`return`/`yield`, and undefined names). Style issues such as line length or unused imports therefore never block an edit. Other file types are not validated.
+
+#### Code navigation tools
+##### `search_code(pattern, file_pattern)`
+- `file_pattern` is a glob evaluated from the current working directory with `recursive=True`, so the directory goes inside the pattern (for example `src/**/*.py`).
+- `pattern` is a case-sensitive substring, not a regex. Results look like `path:line<tab>stripped line`.
+- Raises if nothing matches.
+
+##### `search_function_or_class_definition_in_code(name)`
+- Parses every `**/*.py` file under the working directory (skipping `__pycache__`) and walks the AST for `FunctionDef`, `AsyncFunctionDef` and `ClassDef` nodes with an exact name match.
+- Because it uses the AST, mentions in comments or strings are never matched. Methods and nested definitions are matched.
+- Files that fail to parse or decode are skipped silently.
+- Returns only the `def`/`class` line and its location, not the body. Pair it with `read_file` to see the body.
+
+##### `find_references(name, filepath, line)`
+- Uses Jedi, with the project rooted at the working directory, to find real references to a symbol rather than text matches.
+- The symbol's column is found by locating `name` on the given line, which is why the tool takes a line number.
+- The reference at the query line itself is dropped, and paths are returned relative to the repo root. Builtins are excluded.
+
+#### Execution tools (SWE-bench)
+##### `run_command(command, workdir=None)`
+- Runs through `execute` with `TOOL_TIMEOUT` (see above for the execution model).
+- On exit code 0 it returns `stdout`. On a non-zero exit it returns `stderr`. The other stream and the exit code are not included.
+- A timeout raises `McpToolError`.
+
+##### `run_tests()`
+- Runs `bash eval.sh` inside `$TESTBED_PATH` and returns its output, using the same stdout/stderr rule as `run_command`.
+
+##### `get_patch()`
+- Runs `git add -N -- .` (intent-to-add) so that newly created files appear in the diff, then `git -c core.fileMode=false diff`. The `core.fileMode=false` option stops permission-bit changes from polluting the patch.
+- Intent-to-add modifies the git index, so the call is not strictly read-only.
+- The result is not passed through `@truncate_output`, so the full diff is returned.
+
+#### Execution tools (MBPP)
+##### `run_tests(code, test_list)`
+- Takes the candidate solution as a string and a list of assertion strings. Returns a JSON string `{"success": bool, "output": str}`.
+- Runs in a separate process with a timeout. The process is started with the `spawn` start method, not `fork`: FastMCP calls tools from a worker thread, `fork` copies only the calling thread, and any lock held by another thread stays locked forever in the child, which hangs until the timeout. `spawn` starts a fresh interpreter instead, which costs roughly 0.1 s.
+- The child redirects stdout and stderr to `/dev/null` at the file-descriptor level, so anything the submitted code prints is discarded.
+- The solution is executed once into a namespace, then each assertion is executed in that same namespace.
+- Every test is run and all failures are reported together, in the form `Test #2 failed: assert f(1)==3`. An `AssertionError` is a failure. Any other exception (including `SystemExit`) is reported as an error with its type, for example `Test #3 raised NameError: ...`.
+- Error handling in the parent:
+  - A single timeout covers the whole run, not each test. It reports `Timed out after Ns.` and kills the process.
+  - A child that dies without sending a result (for example `os._exit`) reports `No output received. The code may have resulted in a crash.`
+  - An empty `test_list` is reported as a failure.
+
+
+### Benchmark Results & Analysis
 ...
 
 
 
-# Details
-...
+## Resources
 
-## System Architecture
-...
+### Research
+Creating an AI agent from scratch was quite the undertaking. None of us had worked on a project on this scale before, and there were a lot of moving parts we needed to incorporate into the finished product. On top of that, we're working with a very new and complex technology. All of this meant that we initally had no idea what we were doing, and a lot of research was needed before we understood the subject enough to start working on our implementation.
+
+#### AI Agents & LLM:
+- [Building Effective AI Agents \ Anthropic](https://www.anthropic.com/engineering/building-effective-agents)
+- [A survey on large language model based autonomous agents | Frontiers of Computer Science | Springer Nature Link](https://link.springer.com/article/10.1007/s11704-024-40231-1)
+- [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/pdf/2210.03629)
+- [Python: Create a ReAct Agent from Scratch · YouTube](https://www.youtube.com/watch?v=hKVhRA9kfeM)
+- [A practical guide to building agents | OpenAI](https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/)
+- [Agent Harness explained in 8min · YouTube](https://www.youtube.com/watch?v=1a1VXDdIyrk)
+- [Generative Agents: Interactive Simulacra of Human Behavior](https://arxiv.org/pdf/2304.03442)
+
+#### MCP:
+- [What is the Model Context Protocol (MCP)?](https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro)
+- [How Model Context Protocol (MCP) actually works · YouTube](https://www.youtube.com/watch?v=cGuyrANVi4A)
+- [Build an MCP server - Model Context Protocol](https://modelcontextprotocol.io/docs/2026-07-28/develop/build-server)
+- [FastMCP](https://gofastmcp.com/getting-started/welcome)
+
+#### Tool use:
+- [Writing effective tools for AI agents—using AI agents \ Anthropic](https://www.anthropic.com/engineering/writing-tools-for-agents)
+- [JSON-RPC Client · YouTube](https://www.youtube.com/watch?v=FmeyLUKHI4Q&t=22s)
+- [Toolformer: Language Models Can Teach Themselves to Use Tools](https://arxiv.org/pdf/2302.04761)
+
+#### Benchmarks:
+- [[2310.06770] SWE-bench: Can Language Models Resolve Real-World GitHub Issues?](https://arxiv.org/abs/2310.06770)
+- [Raising the bar on SWE-bench Verified with Claude 3.5 Sonnet](https://www.anthropic.com/news/swe-bench-sonnet)
+- [SWE-bench Leaderboards](https://www.swebench.com/)
+
+#### Sandbox:
+- [Secure code execution · Hugging Face](https://huggingface.co/docs/smolagents/tutorials/secure_code_execution)
+- [openedx/codejail: Secure code execution · GitHub (open source sandbox example)](https://github.com/openedx/codejail)
+- [Sandboxing Untrusted Python Code: Secure Execution Strategies and UBOS Solutions](https://ubos.tech/news/sandboxing-untrusted-python-code-secure-execution-strategies-and-ubos-solutions/)
+- [Introducing LangSmith Sandboxes: Secure Code Execution for Agents](https://www.langchain.com/blog/introducing-langsmith-sandboxes-secure-code-execution-for-agents#why-sandboxes)
+- [Notes on sandboxing untrusted code - why Python can't be sandboxed · GitHub](https://gist.github.com/mavdol/2c68acb408686f1e038bf89e5705b28c)
+
+#### Divers:
+- [Introducing smolagents: simple agents that write actions in code](https://huggingface.co/blog/smolagents)
+- [agents.py - huggingface/smolagents · GitHub (an example of a sandboxed agent)](https://github.com/huggingface/smolagents/blob/main/src/smolagents/agents.py)
+
+---
+
+### Documentation
+
+#### Project Management
+Given the large scale of the assignment, we deemed it important to focus on team management before writing any code. Using GitHub Projects, we separated the work into 9 Milestones and 58 issues. We then created a layout with a Kanban board and a roadmap containing these issues, assigned at least one team member to each task, and set estimated dates and durations for each issue.
+
+The goal here was not necessarily to set deadlines, but rather show the general order in which tasks needed to be completed. The dates were updated as we worked to reflect the real start and end dates, rather than the estimations. The inial management drafts are in the `docs` folder:
+- [GitHub issues draft](docs/ISSUES.md)
+- [Project requirements](docs/REQUIREMENTS.md)
 
 
-## Agent Loop Explanation
-...
+#### Technical Documentation
+Sandbox docs (update once branches are merged):
+- [File name](docs/sandbox/file_name)
+- [File name](docs/sandbox/file_name)
+- [File name](docs/sandbox/file_name)
 
+Other (placeholder, might delete):
+- [File name](docs/sandbox/file_name)
+- [File name](docs/sandbox/file_name)
 
-## Sandbox Design
-...
+---
 
-
-## Tool Implementation Details
-...
-
-
-## Benchmark Results & Analysis
-...
-
-
-
-# Resources
-...
-
-
-## AI Usage
-...
+### AI Usage
+Throughout our work on this project, we tried to maintain a mature use of AI in order to work faster without compromising our understanding of the subjects at hand. Our use cases for AI included:
+- Asking for exaplanations for complicated topics
+- Getting usage examples for unfamiliar libraries 
+- Advice on how to fix certain bugs
+- Having it evaluate our plans
+- Drafting the documentation files
