@@ -42,6 +42,8 @@ def _set_memory_restrictions(max_memory_mb: int) -> None:
     limit = (baseline_kib + max_memory_mb * 1024) * 1024
     # print(f"baseline: {baseline_kib} kb")
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+
 def main() -> None:
     """
     """
