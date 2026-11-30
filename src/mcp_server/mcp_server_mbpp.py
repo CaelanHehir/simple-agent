@@ -1,13 +1,13 @@
 import sys
 import asyncio
 from src.errors import McpError
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.mcp_server.prompts import mbpp_prompts
 from src.mcp_server.tools import exec_tools_mbpp
 from src.mcp_server.resources import example_resource
 
 
-def server_setup() -> MCPServer:
+def server_setup() -> FastMCP:
     """ Creates an MCP server and registers its tools, prompts, and
         resources.
 
@@ -15,12 +15,12 @@ def server_setup() -> MCPServer:
       None
 
     Returns:
-      An MCPServer instance.
+      An FastMCP instance.
 
     Raises:
       None
     """
-    mcp = MCPServer("Agent Smith MCP Server")
+    mcp = FastMCP("Agent Smith MCP Server", log_level="WARNING")
 
     exec_tools_mbpp.register(mcp)
 
@@ -31,11 +31,11 @@ def server_setup() -> MCPServer:
     return mcp
 
 
-def run_server(mcp: MCPServer, transport_type: str = "stdio") -> None:
+def run_server(mcp: FastMCP, transport_type: str = "stdio") -> None:
     """ Runs an MCP server using the specified transport type.
 
     Args:
-      mcp: An MCPServer instance
+      mcp: An FastMCP instance
       transport_type: the transport type to use, either stdio or HTTP
 
     Returns:
@@ -49,7 +49,10 @@ def run_server(mcp: MCPServer, transport_type: str = "stdio") -> None:
                        "Supported types: 'stdio', 'streamable-http'.")
 
     try:
-        mcp.run(transport=transport_type)
+        # FastMCP.run wants a Literal: the check above only narrows at
+        # runtime, so pick the literal explicitly
+        mcp.run(transport="stdio" if transport_type == "stdio"
+                else "streamable-http")
     except asyncio.exceptions.CancelledError:
         pass
 

@@ -37,7 +37,43 @@ refer to `TODO.md`.
   frame filtering. The REPL (input, prompts, `codeop`, exit/EOF, Ctrl-C, printing) and
   the agent both call through `Sandbox`; nothing drives the REPL through stdin.
 - **File layout by process** (shared / child / parent, see `LOG.md`): flat package, split
-  into subpackages along these lines only if it grows.
+  into subpackages along these lines only if it grows. A file serves **one side**: the
+  parent-only name checks left `namespace.py` (child) for `tool_names.py` (2026-11-03).
+- **Subpackages `child/`, `parent/`, `cli/`** (2026-11-03, on request), shared files at
+  the root (`models`, `protocol`, `channel`, `loader`: the orchestrator loads configs
+  too). `child.py` → `child/__main__.py`, so the spawn stays `-m src.sandbox.child`;
+  `__main__.py` → `cli/main.py` (entry point updated). Absolute `src.` imports
+  everywhere. Rule: **no re-exports in `src/sandbox/__init__.py`** (the child imports
+  it: re-exporting `Sandbox` would load the MCP SDK next to the LLM's code); checked:
+  importing `child` loads nothing from `parent/`, `cli/`, `mcp`, `anyio`.
+- **AST check on attributes** (item 16, 2026-11-04): a speed bump for the obvious
+  chains, not a wall (frames above `exec` always hold the real builtins; can't be cut in
+  pure Python). Rejects attributes starting with `__` (dunders + mangled names) except
+  `ALLOWED_DUNDER_ATTRIBUTES` (harmless ones, for `super().__init__`), plus
+  `FORBIDDEN_ATTRIBUTES` (frame entry points without `_`: `gi_frame`, `tb_frame`...).
+  Order: forbidden → allowed → `_` (deny wins: a name added to both sets by mistake
+  fails closed).
+  **Constants, not config:** they are the security policy, a JSON file must not loosen
+  them. Not covered (strings, not attributes): `operator.attrgetter`,
+  `typing.get_type_hints` (`eval`), `str.format` (read-only, accepted). No check on
+  `ast.Name`: a bare name only reaches what the namespace holds on purpose, and a `_`
+  rule there breaks `for _ in`, `__name__`. Not on `ast.ImportFrom`: `safe_import`
+  already refuses `from random import _os`. A broken invariant (unexpected root node)
+  raises `TypeError` outside the `except`: child dies, loud, code not run.
+  **`__`, not `_`** (2026-11-04): a single `_` rejected `self._x`, the usual private
+  attribute in LLM classes (an iteration lost per class). Private *modules*
+  (`random._os`) are dropped by the filtered copies; private non-module attributes of
+  the allowed modules give no way out without a dunder. Cost: one layer less on them.
+- **Filtered module copies** (item 15, 2026-11-04): `safe_import` never returns a real
+  module, but a `ModuleType` copy without the module attributes the allowlist refuses
+  (`typing.sys`, `json.codecs`); allowed ones replaced by their own copy (recursive).
+  Same rule as the `from x import mod` check, applied to attribute access. Cache (real →
+  copy, local to `build_namespace`), registered before recursing: cycles, one copy per
+  module. Copies are snapshots: every import relinks the dotted path + `fromlist`
+  submodules on the copies, else a later `import x.y` is missing (`AttributeError`)
+  and `from x import y` falls back to the **real** `sys.modules["x.y"]`. Rejected: a
+  smaller allowlist (doesn't scale: `re` → `enum` → `sys`); audit hooks alone (item 14,
+  still planned as the next layer).
 
 ## Packaging
 - **`src` is the installed package** (2026-10-30): non-standard (`src/` is usually a
@@ -85,6 +121,15 @@ refer to `TODO.md`.
 - `sandbox_template.json` mirrors the defaults; test configs use visibly different values
   (invalid ones live in `tests/`).
 - `authorized_builtins` lives in `SandboxConfig` (validated against `builtins`).
+- **Class and introspection builtins in by default** (2026-11-04): `object`, `super`,
+  `property`, `staticmethod`, `classmethod` (LLM classes), `type`, `dir` (the exam's
+  builtins and persistence tests use them). Safe once the AST check blocks every
+  dunder on what they return (`type(x).__subclasses__`); `int.mro()[-1]` gave `object`
+  anyway. Still out: `getattr`, `setattr`, `delattr`, `vars`, `globals`, `locals`,
+  `eval`, `exec`, `compile`, `open` (strings → attributes / code the AST never sees).
+  Exceptions the sandbox itself raises are catchable by name: `ImportError`,
+  `ModuleNotFoundError`, `MemoryError`, `TimeoutError`, `OSError`, `FileNotFoundError`,
+  `PermissionError` (an `except ImportError:` was a `NameError` that ended the script).
 
 ## Imports (`safe_import`)
 In order:
@@ -189,6 +234,23 @@ In order:
   run continues): an uncaught crash fails the evaluation. Rejected: retrying the
   respawn (same environment, same failure).
 
+## Memory (item 17, 2026-11-04, done 2026-11-05)
+- **`RLIMIT_AS`**: exceeding it fails `mmap` / `brk`, giving a catchable `MemoryError`
+  (what `test_memory.py` expects). Rejected: `RLIMIT_RSS` (ignored by modern Linux).
+- **Hard = soft, set once** in the child after startup imports, before the main loop.
+  Kept for the child's whole life (respawned children set it again). Rejected: lowering
+  it around each `execute()` (a liftable limit is liftable by the LLM's code too); a fresh
+  child per step (the namespace can't be exported: live objects, unpickling runs code).
+- **`max_memory_mb` = the LLM code's budget**: limit = measured baseline +
+  `max_memory_mb`. Rejected: `max_memory_mb` as the raw total (the baseline eats an
+  unknown share of it). Baseline = `VmSize` after startup imports + init; modules the
+  LLM imports later count against its budget (else they're free memory).
+- **Enforced on Linux only** (check "is Linux", so an unknown OS gets the warning, not a
+  silent pass). Elsewhere: no limit, "memory usage restrictions are not active" on
+  **stderr** at startup, before any child (stdout is program output). `RLIMIT_AS` is
+  barely enforced on macOS; agent runs happen on Linux / Docker.
+- **Baseline or limit can't be set → child fails to start** (`Ready(error=...)`).
+
 ## Timeout
 - **Two timers:** soft in the child, hard in the parent. MCP waiting time counts for
   **neither** (both pause during a tool call).
@@ -257,7 +319,10 @@ In order:
   domain; the child has no network). In the child, each tool is a **proxy wrapper** that
   sends a `ToolCall` and blocks until the `ToolResult`.
 - **Wrappers live in `namespace["__builtins__"]`**, like `final_answer`: `read_file = 3`
-  only *shadows* the tool, `del read_file` brings it back.
+  only *shadows* the tool, `del read_file` brings it back. **Also globals** (2026-11-04):
+  `dir()` lists globals only, and every exam MCP test finds tools with `tool in dir()`
+  (`final_answer` too). Both places: visible to `dir()`, and the builtins entry is
+  still the fallback after `read_file = 3; del read_file`.
 - Tools are discovered at runtime; wrappers and the sandbox manual come from the same
   schema. MCP tools run outside the sandbox.
 - **Contract** (2026-10-31): `Sandbox(config, call_fn=None, tools=None)`. **Data and
@@ -376,6 +441,31 @@ In order:
   never reads the tool list. Rejected: the orchestrator building it from the layer's list.
   **Built once at startup**: it depends only on config + specs, which a respawn reuses
   unchanged. Rejected: rebuilding on every request.
+- **Manual contents** (2026-11-03/04, item 13): read-only `Sandbox.manual` (a `str`
+  is immutable: no copy needed). **Sandbox part only**: the orchestrator owns the
+  intro and response format (rejected: `generate_manual(intro)`). Tools as **Python
+  signatures** (`schema_to_type`: JSON Schema → Python type, recursive; anything
+  unknown → `Any`, never a crash), Python names only, always `-> str` (the layer
+  returns text; rejected: the server's `outputSchema`, `list_files` would claim
+  `list[str]`). Defaults with `repr`; optional with no default → `= ...` (rejected:
+  `Optional[X]`, which means "may be None", not "may be omitted"). Rules: only those
+  that change the code (imports, dirs, time / memory, no network, no `open()` when
+  absent, JSON args, `str` results, `ToolError`, persistence, print to see).
+  Rejected: listing the builtins (long; `NameError` is self-explanatory).
+  **Terse on purpose** (2026-11-04): resent on every call, and the token budget is
+  cumulative → telegraphic rules, imports shown merged (`x` + `x.*` → `x.*` = "x and
+  its submodules"; a lone `x.*` marked "submodules only", since the config needs
+  both entries for the module itself). MBPP manual 1,761 → 1,103 chars, SWE-bench
+  4,391 → 3,678. Rejected: stripping docstring sections by heuristics (fragile on
+  unknown servers; the teammates' docstrings get fixed at the source instead).
+- **Manual also in the namespace as `sandbox_manual`** (2026-11-04; the exam's manual
+  test looks it up with `dir()`, i.e. the **globals**, not the builtins). The child
+  **builds it itself** with the same `build_manual(config, tools)`: it already has
+  both from argv (renamed specs), so no new transport. Rejected: argv (same data sent
+  twice; size was not the issue: the specs are bigger), an init message (protocol for
+  a computable string). The parent keeps `Sandbox.manual` for the orchestrator (built
+  before the spawn). Overwritable by the LLM's code: harmless, the real one is in the
+  system prompt.
 - **Callers never mutate `config` / `tools` after `Sandbox(...)`** (2026-11-02): a
   contract (stated in the `__init__` docstring), not enforced. `Sandbox` keeps the
   caller's objects (aliases); the manual, `_tool_names` and every respawn's argv rely on
@@ -402,6 +492,21 @@ In order:
   the agents; the CLI passes none (unknown server must work). Rejected: `benchmark=`
   mode (`Sandbox` would know the benchmarks, and a mode grows). Limit: names only, so
   `run_tests` can't tell an MBPP server from a SWE-bench one.
+  **Moved into `SandboxConfig.required_tools`** (2026-11-04): one config file per
+  benchmark (`configs/mbpp.json`, `configs/swebench.json`) describes the whole setup;
+  the `Sandbox` parameter and the two constants are gone; the CLI checks too when
+  given one of these files. **Default `[]`**, not a mandatory field: the template,
+  test configs and whatever config `exam_sandbox.sh` passes keep loading. Rejected:
+  a mandatory field (configs without it fail validation).
+- **Benchmark configs** (2026-11-04): same builtins, imports, limits; **same
+  `allowed_directories` in both** (the filesystem restriction applies whatever the
+  benchmark). A shorter MBPP manual comes from the config, not a `compact` flag.
+- **Manual rules printed only when they apply** (2026-11-04): `x.*` note only if a
+  `.*` entry exists; "no imports" when the list is empty. Files: no `open()` → "your
+  code cannot open files" and **no directories line** (the directories only matter to
+  the LLM's own code; tools run on the server); `open()` allowed → the directories (or
+  "no file access" if empty). Known gap: an allowed import that reaches files
+  (`pathlib`, `os`) isn't considered.
 - **Tool names checked in the parent, at startup** (`validate_tool_names`), before the
   child is spawned: not an identifier, hard keyword (`keyword.kwlist`; soft ones allowed),
   reserved (`final_answer`, `__import__`, authorized builtins, any `__` prefix), duplicate
@@ -420,8 +525,9 @@ In order:
   server`): one `.get` in `_run_tool` both checks (`UNAVAILABLE`) and translates.
   Rejected: Unicode-aware names (NFKC: `ﬁle` is parsed as `file`; real servers and LLM
   APIs use ASCII anyway); `_`-prefixed names (item 16, `__` safety net); failing on
-  clashes; doing it in the layer. Known cost: server error texts use the server name
-  (the manual can show both, item 13).
+  clashes; doing it in the layer. Known cost, accepted: server error texts use the
+  server name; the manual shows only Python names (tokens on every prompt for a rare,
+  mild mismatch).
 - **Reserved names = one constant** (`RESERVED_BUILTIN_NAMES`, `constants.py`), read by
   `validate_tool_names`; `build_namespace` collects its own builtins in a dict, checks the
   keys **equal** the constant (both directions) before installing. Rejected: a config

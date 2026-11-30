@@ -1,20 +1,11 @@
 # MCP SERVER CONFIG
 TOOL_TIMEOUT = 20
-HTTP_CONNECT_TIMEOUT = 3.0
+MCP_CONNECT_TIMEOUT = 3.0
 MAX_FUNCTION_OUTPUT_LENGTH = 10000
 
 # TOOL CONFIG
 TOOL_CALL_TIMEOUT = 25  # must be strictly > TOOL_TIMEOUT
 SANITIZED_TOOL_PREFIX = "tool_"
-
-# mandatory server tools per benchmark (subject › Tools), server names
-MBPP_REQUIRED_TOOLS = frozenset({"run_tests"})
-SWEBENCH_REQUIRED_TOOLS = frozenset({
-    "list_files", "read_file", "edit_file",
-    "search_code", "search_function_or_class_definition_in_code",
-    "find_references",
-    "run_command", "run_tests", "get_patch",
-})
 
 # SANDBOX CONFIG
 MIN_EXECUTION_TIME_SECONDS = 3
@@ -64,7 +55,6 @@ FORBIDDEN_ATTRIBUTES = frozenset({
     # closure cells (reached through __closure__, blocked twice)
     "cell_contents",
 })
-
 HELP_TEXT_CLI = """Usage:
   python main.py <command> --task_file=<path> --output=<path> \\
       --model_name=<model> --provider_url=<url>

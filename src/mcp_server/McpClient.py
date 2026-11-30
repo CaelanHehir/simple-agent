@@ -1,17 +1,17 @@
+import os
 import asyncio
 from functools import wraps
 from contextlib import AsyncExitStack
-from mcp.client.stdio import stdio_client
-from mcp.shared.exceptions import MCPError
+from mcp.shared.exceptions import McpError as SdkMcpError
 from exceptiongroup import BaseExceptionGroup
-from httpx2 import TransportError, UnsupportedProtocol
+from httpx import TransportError, UnsupportedProtocol
 from mcp import Tool, ClientSession, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
+from mcp.client.stdio import stdio_client, get_default_environment
 from typing import Any, Callable, ParamSpec, TypeVar, Awaitable, Concatenate
-from src.constants import HTTP_CONNECT_TIMEOUT
-from src.errors import McpError, McpClientError
 from src.sandbox.models import ToolSpec
-import os
+from src.constants import MCP_CONNECT_TIMEOUT
+from src.errors import McpError, McpClientError
 
 
 T = TypeVar("T")
@@ -24,7 +24,7 @@ def get_tool_specs(mcp_tools: list[Tool]) -> list[ToolSpec]:
     spec_list: list[ToolSpec] = []
     for tool in mcp_tools:
         tool_spec = ToolSpec(name=tool.name, description=tool.description,
-                             input_schema=tool.input_schema)
+                             input_schema=tool.inputSchema)
         spec_list.append(tool_spec)
     return spec_list
 
@@ -33,9 +33,8 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
     """ Used to catch possible errors when connecting to the MCP server """
     @wraps(func)
     async def safe_connect(*args: P.args, **kwargs: P.kwargs) -> R:
-        error_text = ("An error occurred while attempting to connect to "
-                      "the MCP server. If using HTTP transport, make "
-                      "sure the target server is currently running.")
+        error_text = ("An unexpected error occurred while attempting to "
+                      "connect to the MCP server.")
         try:
             return await func(*args, **kwargs)
         except BaseExceptionGroup as eg:
@@ -49,12 +48,27 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
             if "Attempted to exit cancel scope in a different task" in str(e):
                 raise McpClientError(error_text) from e
             raise
-        except (OSError, TransportError, UnsupportedProtocol, MCPError) as e:
+        except (OSError, TransportError, UnsupportedProtocol,
+                SdkMcpError) as e:
             raise McpClientError(error_text) from e
     return safe_connect
 
 
 class McpClient:
+    """Client class for connecting to and interacting with an MCP server.
+
+    This class manages transport selection (STDIO or streamable HTTP),
+    connection lifecycle, tool discovery, and tool invocation.
+
+    Attributes:
+        server_args (list[str]): The command and arguments used to connect to \
+        a MCP server via STDIO.
+        server_args (str): The MCP server's url, used to connect via HTTP.
+
+    Raises:
+        McpClientError: If server configuration is invalid or \
+        connection/setup fails.
+    """
     def __init__(self, server_args: list[str] | str) -> None:
         if isinstance(server_args, str):
             if not server_args.startswith(("http://", "https://")):
@@ -93,29 +107,32 @@ class McpClient:
         stack = AsyncExitStack()
         try:
             if self.transport_type == "stdio":
+                env = {**get_default_environment(),
+                       **{k: os.environ[k] for k in
+                          ("DOCKER_HOST", "DOCKER_CONFIG", "TESTBED_PATH")
+                           if k in os.environ}}
                 params = StdioServerParameters(command=self.executable,
                                                args=self.args,
-                                               env=dict(os.environ))
+                                               env=env)
                 context = stdio_client(params)
                 read, write = await stack.enter_async_context(context)
             else:
                 context = streamable_http_client(self.http_url)
-                read, write = await asyncio.wait_for(
-                    stack.enter_async_context(context),
-                    timeout=HTTP_CONNECT_TIMEOUT)
+                # No asyncio.wait_for here: on 3.10 it runs its argument in a
+                # new task, so the transport's anyio task group would be
+                # entered in that task and exited by close() in another one
+                # ("Attempted to exit cancel scope in a different task").
+                # Entering does no network I/O anyway: the timeout that
+                # matters is the one on session.initialize() below.
+                read, write, _ = await stack.enter_async_context(context)
 
             session_instance = ClientSession(read, write)
             session = await stack.enter_async_context(session_instance)
-            if self.transport_type == "streamable-http":
-                await asyncio.wait_for(session.initialize(),
-                                       timeout=HTTP_CONNECT_TIMEOUT)
-            else:
-                await session.initialize()
+            await asyncio.wait_for(session.initialize(),
+                                   timeout=MCP_CONNECT_TIMEOUT)
+
         except BaseException:
-            try:
-                await stack.aclose()
-            except RuntimeError:
-                raise
+            await stack.aclose()
             raise
         self._stack = stack
         self._session = session
@@ -152,17 +169,15 @@ class McpClient:
                                 args: dict[Any, Any]) -> dict | None:
         server = self.get_session()
         output = await server.call_tool(name, args)
-        if output.is_error:
+        if output.isError:
             raise McpClientError("An error occurred while calling tool "
                                  f"{name} with args {args}.\n"
-                                 f"{output.content[0].text}")
-        return output.structured_content
+                                 f"{output.structuredContent}")
+        return output.structuredContent
 
 
 async def main():
-    swebench_server_args = ["python", "-m",
-                            "src.mcp_server.mcp_server_swebench",
-                            "stdio"]
+    swebench_server_args = ["python", "mcp_tools_swebench.py"]
     # mbpp_server = "src.mcp_server.mcp_server_mbpp"
     # http_server = "http://127.0.0.1:8000/mcp"
 

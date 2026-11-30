@@ -26,7 +26,7 @@ def reject_forbidden_attr(
             if node.attr.startswith("__"):
                 raise SyntaxError(
                     f"attribute '{node.attr}' is not allowed in the sandbox: "
-                    "names starting with '_' are blocked, except "
+                    "names starting with '__' are blocked, except "
                     f"{', '.join(sorted(ALLOWED_DUNDER_ATTRIBUTES))}",
                     _error_details(node, filename, lines)
                 )

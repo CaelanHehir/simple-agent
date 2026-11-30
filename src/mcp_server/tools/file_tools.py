@@ -1,11 +1,12 @@
 import os
 import ast
 import glob
+import shutil
 import tempfile
 import subprocess
 from math import inf
 from pathlib import Path
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.errors import McpToolError
 from src.mcp_server.tools.helpers import truncate_output
 
@@ -21,7 +22,7 @@ def list_files(directory: str, pattern: str) -> list[str]:
         A list of strings containing the names of matching files.
 
     Raises:
-        McpToolError, if no matching files were found.
+        None
     """
     testbed = os.environ.get("TESTBED_PATH")
     if testbed and directory.startswith("/testbed"):
@@ -29,8 +30,7 @@ def list_files(directory: str, pattern: str) -> list[str]:
     path = Path(directory)
     matches = glob.glob(pattern, root_dir=path)
     if not matches:
-        tool_used = f"list_files('{directory}', '{pattern}')"
-        raise McpToolError(tool_used, "No matching files were found.")
+        return []
     found = [f"{path}/{f}" for f in matches]
     return found
 
@@ -85,8 +85,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
 
     Raises:
         McpToolError, if the number of occurrences of old_str is not 1, or if \
-        the change would have introduced syntax or lint errors. Edits that    \
-        would introduce an error in the target file are not applied.
+        the change introduced syntax or lint errors. Edits that create a lint \
+        error in the target file are still applied.
     """
     tool_used = f"edit_file('{filepath}', '{old_str}', '{new_str}')"
 
@@ -99,7 +99,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
         raise McpToolError(tool_used,
                            "'old_str' must not be empty.")
 
-    file_content = path.read_text()
+    with open(path, "r", newline="") as fd:
+        file_content = fd.read()
 
     count = file_content.count(old_str)
     if count == 0:
@@ -112,7 +113,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
 
     # Write to a temporary file first
     updated_content = file_content.replace(old_str, new_str)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as t:
+    with tempfile.NamedTemporaryFile("w", newline="", dir=path.parent,
+                                     delete=False) as t:
         t.write(updated_content)
         tmp_name = t.name
 
@@ -153,11 +155,12 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
                                f"\n{res_output}")
 
     # Replace original file with temp file
+    shutil.copymode(path, tmp_name)
     os.replace(tmp_name, path)
     return f"OK: 1 replacement in {filepath} (syntax check passed)"
 
 
-def register(mcp: MCPServer) -> None:
+def register(mcp: FastMCP) -> None:
     mcp.tool()(list_files)
     mcp.tool()(read_file)
     mcp.tool()(edit_file)

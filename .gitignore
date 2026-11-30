@@ -23,3 +23,5 @@ tests/
 src/sandbox/test.py
 moulinette/
 *.excalidraw
+exams/
+evaluations/

@@ -4,12 +4,44 @@
 import signal
 import sys
 import traceback
+import resource
 from src.sandbox.models import SandboxConfig, ToolSpecs
 from src.sandbox.channel import Channel
 from src.sandbox.protocol import Code, Ready, CODE_ADAPTER
 from src.sandbox.child.worker import SandboxWorker
 
 
+def _set_memory_restrictions(max_memory_mb: int) -> None:
+    """
+    """
+
+    if sys.platform != 'linux':
+        print(
+            "[WARNING] Sandbox memory usage restrictions are not "
+            "active on this platform.", file=sys.stderr
+        )
+        return
+    path = "/proc/self/status"
+    prefix = "cannot set the memory limit: "
+    try:
+        with open(path, 'r') as f:
+            for line in f:
+                if line.startswith("VmSize:"):
+                    try:
+                        baseline_kib = int(line.split()[1])
+                    except (ValueError, IndexError):
+                        raise ValueError(
+                            prefix + f"unreadable VmSize value in {path!r}"
+                            f": {line!r}"
+                        ) from None
+                    break
+            else:
+                raise ValueError(prefix + f"no VmSize in {path!r}")
+    except OSError:
+        raise OSError(prefix + f"cannot open {path!r}") from None
+    limit = (baseline_kib + max_memory_mb * 1024) * 1024
+    # print(f"baseline: {baseline_kib} kb")
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 def main() -> None:
     """
     """
@@ -23,6 +55,8 @@ def main() -> None:
         signal.signal(signal.SIGALRM, worker.sigalrm_handler)
         signal.signal(signal.SIGINT, worker.sigint_handler)
         signal.signal(signal.SIGTERM, worker.sigterm_handler)
+        # memory restrictions
+        _set_memory_restrictions(config.max_memory_mb)
     except Exception:
         channel.send(Ready(error=traceback.format_exc()))
         sys.exit(1)

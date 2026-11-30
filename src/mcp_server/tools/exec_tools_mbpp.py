@@ -1,6 +1,6 @@
 import json
 import multiprocessing
-from mcp.server import MCPServer
+from mcp.server.fastmcp import FastMCP
 from src.constants import TOOL_TIMEOUT
 from src.mcp_server.tools.helpers import test_sequence
 
@@ -24,8 +24,13 @@ def run_tests(code: str, test_list: list[str]) -> str:
         result["output"] = "No tests were provided."
         return json.dumps(result)
 
-    # Runs test_sequence in a child process
-    ctx = multiprocessing.get_context("fork")
+    # Runs test_sequence in a child process.
+    # "spawn", not "fork": FastMCP calls this tool from a worker thread, and
+    # fork copies only the calling thread; locks held by the other threads
+    # stay taken forever in the child, which hangs until TOOL_TIMEOUT
+    # ("Timed out after 5s." on macOS). spawn starts a fresh interpreter
+    # (~0.1 s); test_sequence is module-level, so it can be sent to it.
+    ctx = multiprocessing.get_context("spawn")
     receiver, sender = ctx.Pipe(False)
     proc = ctx.Process(target=test_sequence, args=(code, test_list, sender))
     proc.start()
@@ -48,5 +53,5 @@ def run_tests(code: str, test_list: list[str]) -> str:
     return json.dumps(result)
 
 
-def register(mcp: MCPServer) -> None:
+def register(mcp: FastMCP) -> None:
     mcp.tool()(run_tests)
