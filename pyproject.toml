@@ -6,20 +6,22 @@ readme = "README.md"
 requires-python = "==3.10.*"
 
 dependencies = [
+    "anyio>=4.15.1",
+    "docker",
+    "fire",
     "flake8",
     "gnureadline>=8.3.3",
+    "jedi",
     "mcp>=1.26,<2",
     "mypy",
+    "openai",
     "print-color>=0.4.8",
     "pydantic",
-    "dotenv",
-    "genai",
     "python-dotenv",
-    "jedi",
-    "anyio>=4.15.1",
 ]
 
 [project.scripts]
+agent-smith = "src.main:main"
 sandbox = "src.sandbox.cli.main:main"
 
 [build-system]
