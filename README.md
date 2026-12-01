@@ -53,8 +53,87 @@ Put all of this together and the result is an AI trapped in a controlled environ
 
 
 ## Instructions
-...
 
+### Prerequisites
+- **Python 3.10** (`==3.10.*`)
+- **[uv](https://docs.astral.sh/uv/)** (Python package and environment manager)
+- **Docker** (required for running SWE-bench tasks and the Linux test container)
+- An API key for a supported LLM provider (**Groq** or **OpenRouter**)
+
+### Installation
+Clone the repository and install all dependencies:
+```bash
+make install
+```
+This runs `uv sync` and creates the local virtual environment with all required packages and CLI entry points (`agent-smith` and `sandbox`).
+
+### Configuration
+Create a `.env` file at the root of the repository with your API key(s):
+```env
+GROQ_API_KEY=your_groq_key_1,your_groq_key_2
+OPEN_API_KEY=your_openrouter_key_1,your_openrouter_key_2
+```
+- `GROQ_API_KEY` is used when `--provider_url` points to Groq (`https://api.groq.com/openai/v1`).
+- `OPEN_API_KEY` is used when `--provider_url` points to OpenRouter (`https://openrouter.ai/api/v1`).
+- Multiple keys can be separated by commas to enable automatic key rotation on rate limits or authentication errors.
+
+### Running the Agent
+You can run the agent using either the unified `agent-smith` CLI or the benchmark-specific scripts (`agent_mbpp.py` / `agent_swebench.py`).
+
+#### Required Arguments
+| Argument | Description |
+|---|---|
+| `--task_file` | Path to the input task JSON file (`MBPPTaskInput` or `SWEBenchTaskInput` format) |
+| `--output` | Path where the resulting `SolutionOutput` JSON file will be written |
+| `--model_name` | LLM model identifier (e.g. `openai/gpt-oss-120b`, `qwen/qwen3-235b-a22b-2507`) |
+| `--provider_url` | Base URL of the LLM API provider (`https://api.groq.com/openai/v1` or `https://openrouter.ai/api/v1`) |
+
+#### MBPP Benchmark
+```bash
+uv run python agent_mbpp.py \
+    --task_file=task_mbpp.json \
+    --output=solution_mbpp.json \
+    --model_name="openai/gpt-oss-120b" \
+    --provider_url="https://api.groq.com/openai/v1"
+```
+Or via the unified CLI:
+```bash
+uv run agent-smith agent_mbpp \
+    --task_file=task_mbpp.json \
+    --output=solution_mbpp.json \
+    --model_name="openai/gpt-oss-120b" \
+    --provider_url="https://api.groq.com/openai/v1"
+```
+
+#### SWE-bench Benchmark
+Make sure Docker is running before launching a SWE-bench task:
+```bash
+uv run python agent_swebench.py \
+    --task_file=task_swebench.json \
+    --output=solution_swe.json \
+    --model_name="qwen/qwen3-235b-a22b-2507" \
+    --provider_url="https://openrouter.ai/api/v1"
+```
+Or via the unified CLI:
+```bash
+uv run agent-smith agent_swebench \
+    --task_file=task_swebench.json \
+    --output=solution_swe.json \
+    --model_name="qwen/qwen3-235b-a22b-2507" \
+    --provider_url="https://openrouter.ai/api/v1"
+```
+
+### Running the Sandbox & MCP Servers Standalone
+The sandbox can be launched directly in interactive REPL mode (or fed a script via `stdin`) with an optional configuration template (`sandbox_template.json`, `configs/mbpp.json`, or `configs/swebench.json`):
+
+For SWE-bench tools, replace `mcp_tools_mbpp.py` with `mcp_tools_swebench.py` (optionally setting `TESTBED_PATH` to the target repository directory).
+
+### Useful Make Commands
+- `make install` — Install project dependencies via `uv sync`
+- `make lint` — Run `flake8` and `mypy`
+- `make lint-strict` — Run `flake8` and `mypy --strict`
+- `make clean` — Remove `.venv`, `.mypy_cache`, and `__pycache__` directories
+- `make linux_test_container` — Launch a Linux Docker shell with the repository mounted at `/app`
 
 
 ## Details
@@ -91,7 +170,7 @@ The details of each step are in [Agent Loop Explanation](#agent-loop-explanation
 
 
 ### Agent Loop Explanation
-...
+The agent loop is implemented in the class {LLM_Manager} that have been initialize with the base url and the model name at the start of the programs. We just call the method agent_loop that take in arguments a tuple representing the value of the bench that we need to be below (iteration, token_input, token_output, cooldown) and the method: {execute} of the class {Sandbox} that is used to give to the sandbox the code to run and give it back the output. Everything is in a while loop that the condition that checks if the llm value overtakes the bench value. we start with no context prompt at the first iteration and at each next one we take for the next context prompt: the one before plus the new sandox output. We give all to the llm, we store it in raw and give it to the multiformater thats going to return only the code that the sanbox needs and stores it in res. We put res in the sandbox and we do all the steps above again until the llm value takes over the bench one or the return value of the sandbox isn't None in final_answer.
 
 
 ### Sandbox Design
