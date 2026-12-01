@@ -42,7 +42,7 @@ def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
                             UnsupportedProtocol)) is None:
                 raise
             raise McpClientError(error_text) from eg
-        except TimeoutError as e:
+        except (TimeoutError, asyncio.TimeoutError) as e:
             raise McpClientError(f"{error_text} (connection timeout)") from e
         except RuntimeError as e:
             if "Attempted to exit cancel scope in a different task" in str(e):

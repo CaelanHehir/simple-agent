@@ -245,19 +245,24 @@ class AgentCLI:
                 steps=[],
             )
             self.docker = Docker(self.task.docker_image, self.task.eval_script)
-        config = load_sandbox_config(config_path)
-        self.sandbox = Sandbox(
-            config=config,
-            mcp_server=shlex.split(server),
-        )
-        self.prompt(bench)
-        self.llm = LLM_Manager(
-            model_name,
-            provider_url,
-            self.solution_out,
-            self.prompt_sys,
-            self.prompt_user,
-        )
+        try:
+            config = load_sandbox_config(config_path)
+            self.sandbox = Sandbox(
+                config=config,
+                mcp_server=shlex.split(server),
+            )
+            self.prompt(bench)
+            self.llm = LLM_Manager(
+                model_name,
+                provider_url,
+                self.solution_out,
+                self.prompt_sys,
+                self.prompt_user,
+            )
+        except BaseException:
+            if bench != "mbpp" and hasattr(self, "docker"):
+                self.docker.exit_docker()
+            raise
 
 
 def main() -> None:
