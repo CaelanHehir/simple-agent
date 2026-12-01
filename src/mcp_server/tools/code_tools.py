@@ -2,10 +2,14 @@ import os
 import ast
 import jedi
 import glob
-from pathlib import Path
+from pathlib import PurePosixPath
 from mcp.server.fastmcp import FastMCP
 from src.errors import McpToolError
-from src.mcp_server.tools.helpers import truncate_output
+from src.mcp_server.tools.helpers import (
+    get_testbed_root,
+    resolve_testbed_path,
+    truncate_output,
+)
 
 
 @truncate_output
@@ -23,16 +27,33 @@ def search_code(pattern: str, file_pattern: str) -> str:
     Raises:
         McpToolError, if no matching files were found.
     """
+    tool_used = f"search_code('{pattern}', '{file_pattern}')"
     matches = ""
-    testbed = os.environ.get("TESTBED_PATH")
-    if testbed and file_pattern.startswith("/testbed"):
-        file_pattern = file_pattern.replace("/testbed", testbed, 1)
-    elif "/" not in file_pattern and not file_pattern.startswith("**"):
-        file_pattern = f"**/{file_pattern}"
-    files = glob.glob(file_pattern, recursive=True)
+    root = get_testbed_root()
+    posix = PurePosixPath(file_pattern)
+
+    if posix == PurePosixPath("/testbed"):
+        rel_pattern = "**/*"
+    elif posix.is_absolute():
+        try:
+            rel_pattern = str(posix.relative_to("/testbed"))
+        except ValueError:
+            try:
+                rel_pattern = str(posix.relative_to(root.as_posix()))
+            except ValueError:
+                raise McpToolError(
+                    tool_used,
+                    f"Access denied: '{file_pattern}' is outside the testbed."
+                )
+    else:
+        rel_pattern = file_pattern
+        if "/" not in rel_pattern and not rel_pattern.startswith("**"):
+            rel_pattern = f"**/{rel_pattern}"
+
+    files = glob.glob(rel_pattern, root_dir=root, recursive=True)
     for file in files:
-        file_path = Path(file)
-        if not file_path.is_file():
+        file_path = (root / file).resolve()
+        if not file_path.is_relative_to(root) or not file_path.is_file():
             continue
         try:
             with open(file_path, "r", errors="replace") as fd:
@@ -45,15 +66,13 @@ def search_code(pattern: str, file_pattern: str) -> str:
         except (OSError, UnicodeDecodeError):
             continue
     if not matches:
-        tool_used = f"search_code('{pattern}', '{file_pattern}')"
         raise McpToolError(tool_used, "No matching files were found.")
     return matches + "\n"
 
 
 @truncate_output
 def search_function_or_class_definition_in_code(name: str) -> str:
-    """ Search the current working directory for a function or class
-    definition.
+    """ Search the testbed for a function or class definition.
 
     Args:
         name: The name of the function or class to search for
@@ -65,14 +84,17 @@ def search_function_or_class_definition_in_code(name: str) -> str:
         McpToolError, if the function or class could not be found.
     """
     matches = ""
+    root = get_testbed_root()
 
-    files = glob.glob("**/*.py", recursive=True)
+    files = glob.glob("**/*.py", root_dir=root, recursive=True)
     files = [f for f in files if "__pycache__" not in f]
 
     targets = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
     for file in files:
-        file_path = Path(file)
+        file_path = (root / file).resolve()
+        if not file_path.is_relative_to(root):
+            continue
         try:
             with open(file_path, "r") as fd:
                 file_content = fd.read()
@@ -100,11 +122,8 @@ def search_function_or_class_definition_in_code(name: str) -> str:
 def find_references(name: str, filepath: str, line: int) -> str:
     tool_used = f"find_references('{name}', '{filepath}', '{line}')"
 
-    testbed = os.environ.get("TESTBED_PATH")
-    if testbed and filepath.startswith("/testbed"):
-        filepath = filepath.replace("/testbed", testbed, 1)
-    repo_root = Path.cwd().resolve()
-    target = Path(filepath).resolve()
+    repo_root = get_testbed_root()
+    target = resolve_testbed_path(filepath, tool_used)
 
     # Search for the symbol at the given location
     if not target.is_file():

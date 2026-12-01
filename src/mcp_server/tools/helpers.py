@@ -4,9 +4,67 @@ import signal
 import subprocess
 from functools import wraps
 from multiprocessing.connection import Connection
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Sequence
-from src.errors import McpError
-from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
+from src.errors import McpError, McpToolError
+from src.constants import MAX_FUNCTION_OUTPUT_LENGTH, TESTBED_PATH
+
+
+def get_testbed_root() -> Path:
+    """ Return the resolved testbed root directory.
+
+    Uses the TESTBED_PATH environment variable when set; otherwise falls back
+    to the default TESTBED_PATH constant and creates the directory if needed.
+
+    Returns:
+        Resolved Path to the testbed root directory.
+    """
+    env_path = os.environ.get("TESTBED_PATH")
+    if env_path:
+        return Path(env_path).resolve()
+    fallback = Path(TESTBED_PATH)
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback.resolve()
+
+
+def resolve_testbed_path(raw: str, tool_used: str) -> Path:
+    """ Resolve a path inside the testbed and reject escapes outside it.
+
+    Maps '/testbed' (and '/testbed/...') as well as relative paths onto the
+    active testbed root. Rejects path traversal ('..'), escaping symlinks, and
+    absolute paths outside the testbed.
+
+    Args:
+        raw: Path string provided by the caller.
+        tool_used: Formatted tool invocation string for error messages.
+
+    Returns:
+        Resolved Path guaranteed to be inside the testbed root.
+
+    Raises:
+        McpToolError: If the resolved path falls outside the testbed root.
+    """
+    root = get_testbed_root()
+    posix = PurePosixPath(raw)
+
+    if posix == PurePosixPath("/testbed"):
+        candidate = root
+    elif posix.is_absolute():
+        try:
+            rel = posix.relative_to("/testbed")
+            candidate = root / rel
+        except ValueError:
+            candidate = Path(raw)
+    else:
+        candidate = root / raw
+
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(root):
+        raise McpToolError(
+            tool_used,
+            f"Access denied: '{raw}' is outside the testbed."
+        )
+    return resolved
 
 
 def truncate_output(func: Callable) -> Callable:
@@ -54,7 +112,7 @@ def execute(command: str | Sequence[str], workdir: str | None = None,
     container_id = os.environ.get("DOCKER_CONTAINER_ID")
 
     if workdir is None:
-        workdir = os.environ.get("TESTBED_PATH", ".")
+        workdir = str(get_testbed_root())
 
     if isinstance(command, str):
         args = shlex.split(command)
@@ -127,7 +185,7 @@ def test_sequence(code: str, test_list: list[str], conn: Connection) -> None:
     os.dup2(devnull, 1)
     os.dup2(devnull, 2)
 
-    ns = {}
+    ns: dict[str, Any] = {}
     try:
         exec(compile(code, "<generated_code>", "exec"), ns, ns)
     except BaseException as e:

@@ -8,7 +8,11 @@ from math import inf
 from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from src.errors import McpToolError
-from src.mcp_server.tools.helpers import truncate_output
+from src.mcp_server.tools.helpers import (
+    get_testbed_root,
+    resolve_testbed_path,
+    truncate_output,
+)
 
 
 def list_files(directory: str, pattern: str) -> list[str]:
@@ -22,16 +26,18 @@ def list_files(directory: str, pattern: str) -> list[str]:
         A list of strings containing the names of matching files.
 
     Raises:
-        None
+        McpToolError, if the directory is outside the testbed.
     """
-    testbed = os.environ.get("TESTBED_PATH")
-    if testbed and directory.startswith("/testbed"):
-        directory = directory.replace("/testbed", testbed, 1)
-    path = Path(directory)
+    tool_used = f"list_files('{directory}', '{pattern}')"
+    root = get_testbed_root()
+    path = resolve_testbed_path(directory, tool_used)
     matches = glob.glob(pattern, root_dir=path)
     if not matches:
         return []
-    found = [f"{path}/{f}" for f in matches]
+    found = [
+        f"{path}/{f}" for f in matches
+        if (path / f).resolve().is_relative_to(root)
+    ]
     return found
 
 
@@ -50,13 +56,11 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
     Raises:
         McpToolError, if an error occurred while reading the file.
     """
+    tool_used = f"read_file('{filepath}', {start_line}, {end_line})"
     start = start_line - 1
     end = end_line - 1
     content = ""
-    testbed = os.environ.get("TESTBED_PATH")
-    if testbed and filepath.startswith("/testbed"):
-        filepath = filepath.replace("/testbed", testbed, 1)
-    path = Path(filepath)
+    path = resolve_testbed_path(filepath, tool_used)
     try:
         with open(path, "r") as fd:
             file_content = fd.readlines()
@@ -66,8 +70,7 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
             for i in range(start, end + 1):
                 content += f"{i + 1}.\t{file_content[i]}"
     except Exception as e:
-        tool_used = f"read_file('{filepath}', {start_line}, {end_line})"
-        raise McpToolError(tool_used, e)
+        raise McpToolError(tool_used, str(e))
     return content
 
 
@@ -89,11 +92,7 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
         error in the target file are still applied.
     """
     tool_used = f"edit_file('{filepath}', '{old_str}', '{new_str}')"
-
-    testbed = os.environ.get("TESTBED_PATH")
-    if testbed and filepath.startswith("/testbed"):
-        filepath = filepath.replace("/testbed", testbed, 1)
-    path = Path(filepath)
+    path = resolve_testbed_path(filepath, tool_used)
 
     if not old_str:
         raise McpToolError(tool_used,
@@ -146,7 +145,8 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
                                 capture_output=True, text=True)
         new_errors = [
             line for line in result.stdout.splitlines()
-            if ":" in line and line.split(":", 3)[-1].strip() not in before_rules
+            if ":" in line
+            and line.split(":", 3)[-1].strip() not in before_rules
         ]
         if new_errors:
             os.remove(tmp_name)
