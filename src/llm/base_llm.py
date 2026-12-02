@@ -249,7 +249,7 @@ class LLM_Manager:
                     raw = self.generate_response(self.context, bench)
                 except KeyError:
                     break
-                print('\n' + f"output llm: {raw}")
+                print('\n' + f"LLM output: {raw}")
                 res = multi_formatter(raw)
                 if not res.interpreted:
                     code_str = ""
