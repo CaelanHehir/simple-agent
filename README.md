@@ -56,7 +56,7 @@ Put all of this together and the result is an AI trapped in a controlled environ
 
 ### Prerequisites
 - **Python 3.10** (`==3.10.*`)
-- **[uv](https://docs.astral.sh/uv/)** (Python package and environment manager)
+- uv (package manager)
 - **Docker** (required for running SWE-bench tasks and the Linux test container)
 - An API key for a supported LLM provider (**Groq** or **OpenRouter**)
 
