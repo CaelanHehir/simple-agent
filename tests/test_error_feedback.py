@@ -16,8 +16,8 @@ import pytest
 
 from src.constants import MAX_FUNCTION_OUTPUT_LENGTH
 from src.errors import McpToolError
-from src.formatting import CodeOutput, UnparsedOutput, format_python
-from src.formatting import multi_formatter
+from src.llm.formatting import CodeOutput, UnparsedOutput, format_python
+from src.llm.formatting import multi_formatter
 from src.llm.base_llm import LLM_Manager
 from src.llm.data_class import SolutionOutput, StepMetrics
 from src.mcp_server.tools.file_tools import edit_file, read_file

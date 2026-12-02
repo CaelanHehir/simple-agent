@@ -18,7 +18,7 @@ from src.constants import (
     BENCH_MBPP,
     BENCH_SWE,
 )
-from src.prompts import (
+from src.llm.prompts import (
     MBPP_SYSTEM_PROMPT,
     MBPP_USER_PROMPT_TEMPLATE,
     SWEBENCH_SYSTEM_PROMPT,

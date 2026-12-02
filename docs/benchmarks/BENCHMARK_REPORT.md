@@ -188,10 +188,10 @@ We tracked three metrics from the step logs across all 70 runs:
 
 ## 6. Ablation Studies
 
-### Ablation 1: Fixing Nested Code Fences (`src/formatting.py`)
+### Ablation 1: Fixing Nested Code Fences (`src/llm/formatting.py`)
 **Problem:** On early runs of `scikit-learn__scikit-learn-13439` with `openai/gpt-oss-120b`, the model wrapped its entire reply (both `Thought:` and the inner Python code block) inside an outer Python code block on 10 different turns. Our parser sliced at the first closing backticks and tried to execute `"Thought: ...\nCode:"`, failing with a `SyntaxError` 10 times.
 
-**Fix:** Updated `format_python()` in `src/formatting.py` to detect nested Python code fences, unwrap the inner code block, and still send a short formatting reminder so the model stops nesting them.
+**Fix:** Updated `format_python()` in `src/llm/formatting.py` to detect nested Python code fences, unwrap the inner code block, and still send a short formatting reminder so the model stops nesting them.
 
 | Run (`openai/gpt-oss-120b` on `scikit-learn-13439`) | Result | Iterations | Input Tokens | Output Tokens | Time |
 |---|---|---:|---:|---:|---:|

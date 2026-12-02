@@ -6,7 +6,7 @@ import openai
 from datetime import datetime
 from src.llm.data_class import SolutionOutput, StepMetrics
 import time
-from src.formatting import multi_formatter
+from src.llm.formatting import multi_formatter
 from src.sandbox.models import ExecutionResult, Outcome
 
 
