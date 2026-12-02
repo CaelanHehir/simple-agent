@@ -60,22 +60,28 @@ Put all of this together and the result is an AI trapped in a controlled environ
 - **Docker** (required for running SWE-bench tasks and the Linux test container)
 - An API key for a supported LLM provider (**Groq** or **OpenRouter**)
 
+
 ### Installation
 Clone the repository and install all dependencies:
 ```bash
 make install
 ```
+
 This runs `uv sync` and creates the local virtual environment with all required packages and CLI entry points (`agent-smith` and `sandbox`).
 
+
 ### Configuration
-Create a `.env` file at the root of the repository with your API key(s):
+Create a `.env` file at the root of the repository with your API key(s) (see `.env.example`):
 ```env
 GROQ_API_KEY=your_groq_key_1,your_groq_key_2
-OPEN_API_KEY=your_openrouter_key_1,your_openrouter_key_2
+OPENROUTER_API_KEY=your_openrouter_key_1,your_openrouter_key_2
+GEMINI_API_KEY=your_gemini_key
+MISTRAL_API_KEY=your_mistral_key
 ```
-- `GROQ_API_KEY` is used when `--provider_url` points to Groq (`https://api.groq.com/openai/v1`).
-- `OPEN_API_KEY` is used when `--provider_url` points to OpenRouter (`https://openrouter.ai/api/v1`).
+
+- Keys are matched automatically from `--provider_url` (`groq`, `openrouter`, `googleapis`/`gemini`, `mistral`, `cerebras`, or generic `LLM_API_KEY`). `OPEN_API_KEY` is also accepted as a fallback for OpenRouter.
 - Multiple keys can be separated by commas to enable automatic key rotation on rate limits or authentication errors.
+
 
 ### Running the Agent
 You can run the agent using either the unified `agent-smith` CLI or the benchmark-specific scripts (`agent_mbpp.py` / `agent_swebench.py`).
@@ -91,7 +97,7 @@ You can run the agent using either the unified `agent-smith` CLI or the benchmar
 #### MBPP Benchmark
 ```bash
 uv run python agent_mbpp.py \
-    --task_file=task_mbpp.json \
+    --task_file=example_mbpp_task.json \
     --output=solution_mbpp.json \
     --model_name="openai/gpt-oss-120b" \
     --provider_url="https://api.groq.com/openai/v1"
@@ -99,17 +105,18 @@ uv run python agent_mbpp.py \
 Or via the unified CLI:
 ```bash
 uv run agent-smith agent_mbpp \
-    --task_file=task_mbpp.json \
+    --task_file=example_mbpp_task.json \
     --output=solution_mbpp.json \
     --model_name="openai/gpt-oss-120b" \
     --provider_url="https://api.groq.com/openai/v1"
 ```
 
+
 #### SWE-bench Benchmark
 Make sure Docker is running before launching a SWE-bench task:
 ```bash
 uv run python agent_swebench.py \
-    --task_file=task_swebench.json \
+    --task_file=example_swebench_task.json \
     --output=solution_swe.json \
     --model_name="qwen/qwen3-235b-a22b-2507" \
     --provider_url="https://openrouter.ai/api/v1"
@@ -117,7 +124,7 @@ uv run python agent_swebench.py \
 Or via the unified CLI:
 ```bash
 uv run agent-smith agent_swebench \
-    --task_file=task_swebench.json \
+    --task_file=example_swebench_task.json \
     --output=solution_swe.json \
     --model_name="qwen/qwen3-235b-a22b-2507" \
     --provider_url="https://openrouter.ai/api/v1"
@@ -128,16 +135,18 @@ The sandbox can be launched directly in interactive REPL mode (or fed a script v
 
 For SWE-bench tools, replace `mcp_tools_mbpp.py` with `mcp_tools_swebench.py` (optionally setting `TESTBED_PATH` to the target repository directory).
 
+
 ### Useful Make Commands
-- `make install` — Install project dependencies via `uv sync`
-- `make lint` — Run `flake8` and `mypy`
-- `make lint-strict` — Run `flake8` and `mypy --strict`
-- `make clean` — Remove `.venv`, `.mypy_cache`, and `__pycache__` directories
-- `make linux_test_container` — Launch a Linux Docker shell with the repository mounted at `/app`
+- `make install` - Install project dependencies via `uv sync`
+- `make lint` - Run `flake8` and `mypy`
+- `make lint-strict` - Run `flake8` and `mypy --strict`
+- `make tests` - Run the full `pytest` security, error-feedback, timeout, and integration test suite
+- `make clean` - Remove `.venv`, `.mypy_cache`, `.pytest_cache`, and `__pycache__` directories
+- `make linux_test_container` - Launch a Linux Docker shell with the repository mounted at `/app`
 
 
 ## Details
-This is where the fun part ends, and the technical explanation begins. In the following sections, we break down how each part of our agentic loop works, the design decisions we made, and what trade-offs we accepted along the way.
+This is where the fun part ends, and the technical explanation begins. In the following sections, we'll break down how each part of our agent works, the design decisions we made, and what trade-offs we accepted along the way.
 
 ### System Architecture
 We gave a brief explanation of the system architecture in the description, but this section will go deeper into the technical side of things.
@@ -170,11 +179,39 @@ The details of each step are in [Agent Loop Explanation](#agent-loop-explanation
 
 
 ### Agent Loop Explanation
-The agent loop is implemented in the class {LLM_Manager} that have been initialize with the base url and the model name at the start of the programs. We just call the method agent_loop that take in arguments a tuple representing the value of the bench that we need to be below (iteration, token_input, token_output, cooldown) and the method: {execute} of the class {Sandbox} that is used to give to the sandbox the code to run and give it back the output. Everything is in a while loop that the condition that checks if the llm value overtakes the bench value. we start with no context prompt at the first iteration and at each next one we take for the next context prompt: the one before plus the new sandox output. We give all to the llm, we store it in raw and give it to the multiformater thats going to return only the code that the sanbox needs and stores it in res. We put res in the sandbox and we do all the steps above again until the llm value takes over the bench one or the return value of the sandbox isn't None in final_answer.
+The agent loop lives in `LLM_Manager` (`src/llm/base_llm.py`). Once initialized with a model name, provider URL, system prompt, and task prompt, `agent_loop(bench, sandbox)` drives the Thought -> Code -> Observation cycle until the task is solved or a limit is reached.
+
+Each iteration follows the same steps:
+1. **Budget check:** Before sending a request, `stop()` checks the benchmark's hard limits (max iterations, cumulative input/output tokens, and wall-clock time, with a small safety margin on output tokens and time so the agent stops cleanly before exceeding them).
+2. **LLM call and key rotation:** `generate_response()` sends the system prompt, task prompt, and conversation history to the provider with stop sequences (`<end_code>` and `Observation:`) so the model stops once its code block ends. If a key hits a rate limit or error, the manager rotates to the next API key in `.env` and applies bounded backoff if all keys are temporarily limited.
+3. **Code extraction:** The raw reply is passed to `multi_formatter()` (`src/formatting.py`), which supports Python code blocks, JSON `<tool_call>` blocks, and XML `<invoke>` blocks, converting non-Python formats into executable Python calls. If no valid block is found, the sandbox is skipped and an explicit formatting error is sent back to the model. If a block is malformed (for example, missing a closing fence or wrapped in a nested fence), it is still executed and a short note is appended to the observation telling the model how to format future replies.
+4. **Sandbox execution:** The extracted code is passed to `Sandbox.execute()`. If `final_answer()` is called, the loop checks that the answer is valid (on SWE-bench it must start with `diff --git` so the agent cannot exit early with no changes) and then terminates.
+5. **Observation and history compaction:** Standard output and any sandbox feedback are combined into the next `Observation:` message. Individual observations are capped at 2,500 characters (preserving the head and tail with a truncation marker), and only the last four turns are kept in full while older observations are compacted to stay within per-minute provider limits.
+
+When the loop finishes (or is interrupted by an external `SIGTERM`), a `finally` block records all per-step metrics into `SolutionOutput`. On SWE-bench, if the budget ran out before `final_answer()` was called, it also checks `get_patch()` and submits the patch if one exists.
 
 
 ### Sandbox Design
-...
+The sandbox executes LLM-generated Python code inside an isolated environment built purely from Python's standard library and builtins (no third-party sandboxing packages). It is split across two processes on our side plus the external MCP server:
+
+```mermaid
+flowchart LR
+    Parent["Parent Process<br/>(Sandbox + McpClient)"] <-->|"JSON over pipe"| Child["Child Worker<br/>(RLIMIT_AS + AST + Audit Hook)"]
+    Parent <-->|"MCP (stdio / streamable-http)"| MCP["MCP Server<br/>(runs outside sandbox)"]
+```
+
+The parent manages the lifecycle, talks to the MCP server, and relays tool calls. The child runs the untrusted code in a persistent namespace so variables survive across turns, while keeping the parent safe from crashes, infinite loops, or memory exhaustion.
+
+The child enforces several layers of restrictions, configured via `SandboxConfig`:
+- **Restricted builtins:** `__builtins__` is replaced with an explicit allowlist of safe builtins. Functions like `eval`, `exec`, `compile`, `open`, and `globals` are omitted by default.
+- **Import allowlist:** A custom `__import__` only permits modules listed in `authorized_imports` (with `module.*` wildcard support). Imported modules are wrapped to hide internal module leaks (such as `random._os` or `typing.sys`) and disallow `from module import *`.
+- **AST check:** Before code is executed, its AST is inspected to reject dunder attribute access (such as `__subclasses__`, `__bases__`, `__globals__`, `__closure__`) and frame or traceback attributes (`gi_frame`, `tb_frame`, `f_globals`, etc.).
+- **Audit hook:** During execution, a `sys.addaudithook` guard (`src/sandbox/child/audit.py`) blocks network operations (sockets, urllib, http.client, etc.), process spawning (`os.system`, `fork`, `exec`, `subprocess`), and filesystem access outside `allowed_directories` (read/write) and `read_only_directories` (read-only). Paths are resolved with `os.path.realpath` before checking, which blocks `../` traversal and escaping symlinks.
+- **Memory limit:** On Linux, `resource.setrlimit(RLIMIT_AS, ...)` caps the child process's virtual memory to `max_memory_mb`. If the child hits the limit, it fails cleanly without affecting the parent.
+- **Execution timeout:** A `SIGALRM` soft timeout stops runaway code after `max_execution_time_seconds` and preserves any stdout printed before the interruption. If user code blocks or ignores the soft timeout, the parent enforces a hard timeout (`SIGTERM`, then `SIGKILL`) and transparently restarts the worker for the next step.
+- **MCP tools and manual:** The parent discovers tools dynamically from whatever MCP server is connected (over stdio or streamable-http), injects Python wrappers for them into the child namespace, and generates `sandbox_manual` from their schemas. `final_answer` is always injected by the sandbox itself rather than by an MCP server.
+
+These guarantees are covered by our test suite (`make tests`), including 29 dedicated security tests in `tests/test_sandbox_security.py`.
 
 
 ### Tool Implementation Details
@@ -261,7 +298,27 @@ The tools are plain Python functions exposed through a FastMCP server. Each modu
 
 
 ### Benchmark Results & Analysis
-...
+We evaluated Agent Smith on both MBPP and SWE-bench Verified tasks using tests from the provided `moulinette`. The full multi-model, multi-provider comparison and backing `solution.json` traces are documented in `BENCHMARK_REPORT.md` (with traces stored under `docs/benchmarks/`).
+
+#### Summary (openai/gpt-oss-120b on Groq free tier)
+| Benchmark | Result | Required Threshold | Notes |
+|---|---|---|---|
+| MBPP (5 random tasks) | 5 / 5 PASS | 4 / 5 | Completed in ~50s total, well under all token and iteration limits |
+| SWE-bench (4 verified tasks) | 4 / 4 PASS | 2 / 3 | All patches validated with clean Docker container cleanup |
+
+#### Sample SWE-bench runs (openai/gpt-oss-120b on Groq)
+| Task ID | Status | Iterations (<= 30) | Input Tokens (<= 300k) | Output Tokens (<= 10k) | Time (<= 900s) |
+|---|---|---:|---:|---:|---:|
+| sympy__sympy-13480 | PASS | 3 | 11,115 | 175 | 14.1s |
+| scikit-learn__scikit-learn-13439 | PASS | 5 | 19,416 | 1,909 | 13.5s |
+| django__django-11066 | PASS | 6 | 31,174 | 2,986 | 18.5s |
+| scikit-learn__scikit-learn-11310 | PASS | 18 | 97,736 | 4,557 | 63.8s |
+
+#### What mattered most during tuning
+- **Nested code fences:** Earlier runs on `scikit-learn__scikit-learn-13439` took 29 iterations (152k input tokens, 165.2s) because the model sometimes wrapped its thought and inner Python block inside an outer Python code fence, causing 10 repeated syntax errors. Updating `format_python` in `src/formatting.py` to unwrap nested fences brought the same task down to 5 iterations (19.4k input tokens, 13.5s).
+- **Context size vs. free-tier TPM:** Groq's free tier enforces an 8,000 TPM per-key limit. Keeping the last four turns verbatim, compacting older observations to ~260 characters, capping individual observations at 2,500 characters, and rotating keys in round-robin kept requests under the per-key ceiling.
+- **Line-number formatting:** Switching `read_file` prefixes from `N.<tab>` to `N: ` stopped models from miscounting indentation when copying lines into `edit_file`.
+- **Submission guard:** Rejecting SWE-bench `final_answer()` calls that do not start with `diff --git` prevented premature empty submissions on the first turn, while the `finally` fallback submits `get_patch()` if the budget expires after a valid edit has already been made.
 
 
 
@@ -302,7 +359,7 @@ Creating an AI agent from scratch was quite the undertaking. None of us had work
 - [Introducing LangSmith Sandboxes: Secure Code Execution for Agents](https://www.langchain.com/blog/introducing-langsmith-sandboxes-secure-code-execution-for-agents#why-sandboxes)
 - [Notes on sandboxing untrusted code - why Python can't be sandboxed · GitHub](https://gist.github.com/mavdol/2c68acb408686f1e038bf89e5705b28c)
 
-#### Divers:
+#### Miscellaneous:
 - [Introducing smolagents: simple agents that write actions in code](https://huggingface.co/blog/smolagents)
 - [agents.py - huggingface/smolagents · GitHub (an example of a sandboxed agent)](https://github.com/huggingface/smolagents/blob/main/src/smolagents/agents.py)
 
@@ -313,20 +370,15 @@ Creating an AI agent from scratch was quite the undertaking. None of us had work
 #### Project Management
 Given the large scale of the assignment, we deemed it important to focus on team management before writing any code. Using GitHub Projects, we separated the work into 9 Milestones and 58 issues. We then created a layout with a Kanban board and a roadmap containing these issues, assigned at least one team member to each task, and set estimated dates and durations for each issue.
 
-The goal here was not necessarily to set deadlines, but rather show the general order in which tasks needed to be completed. The dates were updated as we worked to reflect the real start and end dates, rather than the estimations. The inial management drafts are in the `docs` folder:
-- [GitHub issues draft](docs/ISSUES.md)
-- [Project requirements](docs/REQUIREMENTS.md)
+The goal here was not necessarily to set deadlines, but rather show the general order in which tasks needed to be completed. The dates were updated as we worked to reflect the real start and end dates, rather than estimations. The initial management drafts are in the `docs` folder:
+- [GitHub issues draft](docs/management/ISSUES.md)
+- [Project requirements](docs/management/REQUIREMENTS.md)
 
 
 #### Technical Documentation
-Sandbox docs (update once branches are merged):
-- [File name](docs/sandbox/file_name)
-- [File name](docs/sandbox/file_name)
-- [File name](docs/sandbox/file_name)
-
-Other (placeholder, might delete):
-- [File name](docs/sandbox/file_name)
-- [File name](docs/sandbox/file_name)
+- [Agent benchmark report](docs/benchmarks/BENCHMARK_REPORT.md)
+- [Concepts touched on in the sandbox](docs/sandbox/CONCEPTS.md)
+- [Decisions made for the sandbox implementation](docs/sandbox/DECISIONS.md)
 
 ---
 
@@ -336,4 +388,4 @@ Throughout our work on this project, we tried to maintain a mature use of AI in 
 - Getting usage examples for unfamiliar libraries 
 - Advice on how to fix certain bugs
 - Having it evaluate our plans
-- Drafting the documentation files
+- Drafting documentation files
