@@ -87,6 +87,7 @@ class SandboxConfig(SandboxModel):
     allowed_directories: list[str] = Field(default_factory=lambda: [
         "/testbed", "/tmp/agent", "/tmp/test_bed"
     ])
+    read_only_directories: list[str] = Field(default_factory=list)
 
     max_execution_time_seconds: int = Field(
         default=DEFAULT_EXECUTION_TIME_SECONDS,

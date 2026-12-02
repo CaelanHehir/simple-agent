@@ -8,6 +8,7 @@ import resource
 from src.sandbox.models import SandboxConfig, ToolSpecs
 from src.sandbox.channel import Channel
 from src.sandbox.protocol import Code, Ready, CODE_ADAPTER
+from src.sandbox.child.audit import SandboxAudit
 from src.sandbox.child.worker import SandboxWorker
 
 
@@ -53,12 +54,15 @@ def main() -> None:
     try:
         config = SandboxConfig.model_validate_json(sys.argv[1])
         tools = ToolSpecs.model_validate_json(sys.argv[2]).tools
-        worker = SandboxWorker(config, tools, channel)
+        audit = SandboxAudit(config)
+        worker = SandboxWorker(config, tools, channel, audit=audit)
         signal.signal(signal.SIGALRM, worker.sigalrm_handler)
         signal.signal(signal.SIGINT, worker.sigint_handler)
         signal.signal(signal.SIGTERM, worker.sigterm_handler)
         # memory restrictions
         _set_memory_restrictions(config.max_memory_mb)
+        # network and filesystem audit hook (installed last, after setup)
+        audit.install()
     except Exception:
         channel.send(Ready(error=traceback.format_exc()))
         sys.exit(1)

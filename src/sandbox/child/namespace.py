@@ -4,9 +4,10 @@
 import builtins
 import json
 import sys
+from contextlib import nullcontext
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any, Mapping, Sequence, Callable, NoReturn
+from typing import Any, ContextManager, Mapping, Sequence, Callable, NoReturn
 from types import ModuleType, FunctionType
 from src.constants import RESERVED_BUILTIN_NAMES
 from src.sandbox.models import SandboxConfig, ToolSpec
@@ -122,7 +123,8 @@ def make_tool_fn(
 def build_namespace(
     config: SandboxConfig,
     tools: list[ToolSpec],
-    call_fn: Callable[[str, dict[str, Any]], str]
+    call_fn: Callable[[str, dict[str, Any]], str],
+    trusted_fs: Callable[[], ContextManager[None]] | None = None
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     """
@@ -244,36 +246,40 @@ def build_namespace(
                 f"{name!r} module is not in the "
                 "authorized imports from the sandbox config template."
             )
-        if fromlist is not None:
-            if "*" in fromlist:
-                raise ImportError(
-                    "Wildcards imports are not allowed, please import "
-                    "the names you need explicitly."
-                )
-            parent = import_module(name)
-            # only packages have `__path__` (doesn't depend on `__spec__`,
-            # which can be None): find_spec on a non-package's child raises
-            is_package = hasattr(parent, "__path__")
-            for item in fromlist:
-                full_name = name + "." + item
-                if is_package and find_spec(full_name):
-                    if not check_auth_import(full_name):
+        fs_ctx = trusted_fs if trusted_fs is not None else nullcontext
+        with fs_ctx():
+            if fromlist is not None:
+                if "*" in fromlist:
+                    raise ImportError(
+                        "Wildcards imports are not allowed, please import "
+                        "the names you need explicitly."
+                    )
+                parent = import_module(name)
+                # only packages have `__path__` (doesn't depend on `__spec__`,
+                # which can be None): find_spec on a non-package's child raises
+                is_package = hasattr(parent, "__path__")
+                for item in fromlist:
+                    full_name = name + "." + item
+                    if is_package and find_spec(full_name):
+                        if not check_auth_import(full_name):
+                            raise ImportError(
+                                f"{full_name!r} module is not in "
+                                "the authorized imports from the sandbox "
+                                "config template."
+                            )
+                        continue
+                    curr = getattr(parent, item, None)
+                    if (isinstance(curr, ModuleType)
+                            and not check_auth_import(curr.__name__)):
                         raise ImportError(
-                            f"{full_name!r} module is not in "
+                            f"{curr.__name__!r} module is not in "
                             "the authorized imports from the sandbox "
                             "config template."
                         )
-                    continue
-                curr = getattr(parent, item, None)
-                if (isinstance(curr, ModuleType)
-                        and not check_auth_import(curr.__name__)):
-                    raise ImportError(
-                        f"{curr.__name__!r} module is not in "
-                        "the authorized imports from the sandbox "
-                        "config template."
-                    )
 
-        module = builtins.__import__(name, globals, locals, fromlist, level)
+            module = builtins.__import__(
+                name, globals, locals, fromlist, level
+            )
         link_import_path(name, fromlist)
 
         # `module` is the top package (empty `fromlist`) or the leaf

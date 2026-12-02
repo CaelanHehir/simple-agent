@@ -22,6 +22,7 @@ from src.sandbox.models import (
 from src.sandbox.protocol import ToolCall, ToolOutcome, TOOL_RESULT_ADAPTER
 from src.sandbox.child.namespace import build_namespace
 from src.sandbox.child.ast_check import reject_forbidden_attr
+from src.sandbox.child.audit import SandboxAudit
 from src.constants import PROTOCOL_ERROR_EXIT_CODE
 
 
@@ -33,7 +34,8 @@ class SandboxWorker:
             self,
             config: SandboxConfig,
             tools: list[ToolSpec],
-            io_channel: Channel
+            io_channel: Channel,
+            audit: SandboxAudit | None = None
     ) -> None:
         """
         """
@@ -41,12 +43,14 @@ class SandboxWorker:
         self._sources: dict[str, list[str]] = {}
         self._io_channel: Channel = io_channel
         self._config = config
+        self._audit = audit
         self._halted: bool = False
         self._running: bool = False
         self._buffer: io.StringIO = io.StringIO()
         self._tool_call_id: int = 0
 
-        n_s, a_s = build_namespace(config, tools, self._call_tool)
+        trusted_fs = audit.trusted_fs if audit is not None else None
+        n_s, a_s = build_namespace(config, tools, self._call_tool, trusted_fs)
         self._namespace: dict[str, Any] = n_s
         self._answer_storage: dict[str, Any] = a_s
 
@@ -216,7 +220,11 @@ class SandboxWorker:
                     self._config.max_execution_time_seconds
                 )
                 with redirect_stdout(buffer):
-                    exec(code_obj, self._namespace)
+                    if self._audit is not None:
+                        with self._audit.enforcing():
+                            exec(code_obj, self._namespace)
+                    else:
+                        exec(code_obj, self._namespace)
             finally:
                 self._running = False
                 signal.setitimer(signal.ITIMER_REAL, 0)

@@ -52,6 +52,6 @@ class ExecutionInterrupted(BaseException):
     pass
 
 
-class FinalAnswer(BaseException):
+class FinalAnswer(Exception):
     """Custom exception that will be raised by final_answer()."""
     pass
