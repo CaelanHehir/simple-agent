@@ -14,7 +14,7 @@ class MBPPTaskInput(BaseModel):
 
 
 def build_task_information(task: MBPPTaskInput) -> str:
-    pass
+    return ""
 
 
 MBPP_SYSTEM_PROMPT = r"""You are Agent Smith, an autonomous Python code agent. You solve ONE programming task by repeating a Thought -> Code -> Observation loop, then submit with final_answer().

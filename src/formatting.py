@@ -84,16 +84,26 @@ def format_python(raw_output: str) -> CodeOutput:
         return CodeOutput("", True)
     start += len(open_tag)
 
-    end = len(raw_output)
-    malformed = True
-    for tag in close_tags:
-        pos = raw_output.find(tag, start)
-        if pos != -1 and (pos < end):
-            end = pos
-            malformed = False
+    nested = False
+    while True:
+        end = len(raw_output)
+        malformed = True
+        for tag in close_tags:
+            pos = raw_output.find(tag, start)
+            if pos != -1 and (pos < end):
+                end = pos
+                malformed = False
+        if (
+            raw_output[end:].startswith(open_tag)
+            and (end == 0 or raw_output[end - 1] == "\n")
+        ):
+            start = end + len(open_tag)
+            nested = True
+            continue
+        break
 
     code = raw_output[start:end].strip()
-    result = CodeOutput(code, malformed)
+    result = CodeOutput(code, malformed or nested)
     return result
 
 
