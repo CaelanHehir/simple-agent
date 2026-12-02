@@ -32,11 +32,13 @@ def get_tool_specs(mcp_tools: list[Tool]) -> list[ToolSpec]:
 def safe_connection(func: AsyncMethod[T, P, R]) -> AsyncMethod[T, P, R]:
     """ Used to catch possible errors when connecting to the MCP server """
     @wraps(func)
-    async def safe_connect(*args: P.args, **kwargs: P.kwargs) -> R:
+    async def safe_connect(
+        self: T, /, *args: P.args, **kwargs: P.kwargs
+    ) -> R:
         error_text = ("An unexpected error occurred while attempting to "
                       "connect to the MCP server.")
         try:
-            return await func(*args, **kwargs)
+            return await func(self, *args, **kwargs)
         except BaseExceptionGroup as eg:
             if eg.subgroup((OSError, TransportError,
                             UnsupportedProtocol)) is None:
@@ -148,7 +150,7 @@ class McpClient:
         await self.connect()
         return self
 
-    async def __aexit__(self, *_exc) -> None:
+    async def __aexit__(self, *_exc: object) -> None:
         await self.close()
 
     def get_session(self) -> ClientSession:
@@ -166,8 +168,9 @@ class McpClient:
         return tools.tools
 
     @safe_connection
-    async def request_tool_call(self, name: str,
-                                args: dict[Any, Any]) -> dict | None:
+    async def request_tool_call(
+        self, name: str, args: dict[Any, Any]
+    ) -> dict[str, Any] | None:
         server = self.get_session()
         output = await server.call_tool(name, args)
         if output.isError:
@@ -177,7 +180,7 @@ class McpClient:
         return output.structuredContent
 
 
-async def main():
+async def main() -> None:
     swebench_server_args = ["python", "mcp_tools_swebench.py"]
     # mbpp_server = "src.mcp_server.mcp_server_mbpp"
     # http_server = "http://127.0.0.1:8000/mcp"
@@ -215,14 +218,18 @@ async def main():
 
     print("\n--- TOOL CALLING TESTS ---\n")
     tool_name = "list_files"
-    tool_args = {"directory": "src/mcp_server", "pattern": "*"}
+    tool_args: dict[str, Any] = {
+        "directory": "src/mcp_server",
+        "pattern": "*",
+    }
     print(f"Calling {tool_name}...")
     try:
         output = await mcp_swebench.request_tool_call(tool_name, tool_args)
     except McpError as e:
         print(e)
         return
-    print(output["result"])
+    if output is not None:
+        print(output["result"])
     print()
 
     tool_name = "run_command"
@@ -233,7 +240,8 @@ async def main():
     except McpError as e:
         print(e)
         return
-    print(output["result"])
+    if output is not None:
+        print(output["result"])
     print()
 
     # tool_name = "get_patch"

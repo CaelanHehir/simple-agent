@@ -67,9 +67,21 @@ def resolve_testbed_path(raw: str, tool_used: str) -> Path:
     return resolved
 
 
-def truncate_output(func: Callable) -> Callable:
+def to_virtual_path(path: Path) -> str:
+    """Convert a resolved path inside the testbed to a '/testbed/...' path."""
+    root = get_testbed_root()
+    try:
+        rel = path.resolve().relative_to(root)
+    except ValueError:
+        return str(path)
+    if str(rel) == ".":
+        return "/testbed"
+    return f"/testbed/{rel.as_posix()}"
+
+
+def truncate_output(func: Callable[..., Any]) -> Callable[..., Any]:
     @wraps(func)
-    def truncation(*args, **kwargs) -> str:
+    def truncation(*args: Any, **kwargs: Any) -> Any:
         """ Truncates the function's output if it exceeds the character
         limit. """
         max_len = MAX_FUNCTION_OUTPUT_LENGTH
@@ -167,7 +179,7 @@ def execute(command: str | Sequence[str], workdir: str | None = None,
 
 # Helper functions for mbpp
 
-def test_code(test: str, namespace: dict) -> dict:
+def test_code(test: str, namespace: dict[str, Any]) -> dict[str, str]:
     """ Runs one assertion inside a namespace containing python code. """
     try:
         exec(compile(test, "<test>", "exec"), namespace, namespace)

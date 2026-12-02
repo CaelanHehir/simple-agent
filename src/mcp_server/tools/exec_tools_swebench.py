@@ -81,11 +81,16 @@ def get_patch() -> str:
     """
     workdir = str(get_testbed_root())
     try:
-        git_add_result = execute("git add -N -- .", workdir)
+        git_add_result = execute(
+            "git -c safe.directory=/tnc/testbed add -N -- .", workdir
+        )
         if git_add_result["return_code"] != 0:
             raise McpError("Failed to add unstaged files: "
                            f"{git_add_result['stderr']}")
-        patch_result = execute("git -c core.fileMode=false diff", workdir)
+        patch_result = execute(
+            "git -c safe.directory=/tnc/testbed -c core.fileMode=false diff",
+            workdir,
+        )
         if patch_result["return_code"] != 0:
             raise McpError("Failed to retrieve git diff: "
                            f"{patch_result['stderr']}")
@@ -94,7 +99,7 @@ def get_patch() -> str:
 
     if not patch_result["stdout"]:
         return "No changes made."
-    return patch_result["stdout"]
+    return str(patch_result["stdout"])
 
 
 def register(mcp: FastMCP) -> None:

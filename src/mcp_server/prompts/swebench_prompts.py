@@ -3,6 +3,6 @@ from mcp.server.fastmcp import FastMCP
 
 def register(mcp: FastMCP) -> None:
     @mcp.prompt()
-    def swe_benchmark_prompt(example_arg1, example_arg2) -> str:
+    def swe_benchmark_prompt(example_arg1: str, example_arg2: str) -> str:
         """ Example description """
         return "Example prompt"

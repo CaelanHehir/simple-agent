@@ -11,6 +11,7 @@ from src.errors import McpToolError
 from src.mcp_server.tools.helpers import (
     get_testbed_root,
     resolve_testbed_path,
+    to_virtual_path,
     truncate_output,
 )
 
@@ -35,14 +36,18 @@ def list_files(directory: str, pattern: str) -> list[str]:
     if not matches:
         return []
     found = [
-        f"{path}/{f}" for f in matches
+        to_virtual_path(path / f) for f in matches
         if (path / f).resolve().is_relative_to(root)
     ]
     return found
 
 
 @truncate_output
-def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
+def read_file(
+    filepath: str,
+    start_line: int = 0,
+    end_line: int | float = inf,
+) -> str:
     """ Read the content of a file. Uses 1-based line indexes.
 
     Args:
@@ -66,9 +71,9 @@ def read_file(filepath: str, start_line: int = 0, end_line: int = inf) -> str:
             file_content = fd.readlines()
             nb_lines = len(file_content) - 1
             start = max(0, start)
-            end = min(end, nb_lines)
+            end = int(min(end, nb_lines))
             for i in range(start, end + 1):
-                content += f"{i + 1}.\t{file_content[i]}"
+                content += f"{i + 1}: {file_content[i]}"
     except Exception as e:
         raise McpToolError(tool_used, str(e))
     return content

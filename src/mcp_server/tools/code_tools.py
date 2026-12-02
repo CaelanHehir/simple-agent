@@ -8,6 +8,7 @@ from src.errors import McpToolError
 from src.mcp_server.tools.helpers import (
     get_testbed_root,
     resolve_testbed_path,
+    to_virtual_path,
     truncate_output,
 )
 
@@ -62,7 +63,8 @@ def search_code(pattern: str, file_pattern: str) -> str:
                 for i in range(nb_lines):
                     line = file_content[i].strip()
                     if pattern in line:
-                        matches += f"{file_path}:{i + 1}\t{line}\n"
+                        vpath = to_virtual_path(file_path)
+                        matches += f"{vpath}:{i + 1}\t{line}\n"
         except (OSError, UnicodeDecodeError):
             continue
     if not matches:
@@ -107,7 +109,8 @@ def search_function_or_class_definition_in_code(name: str) -> str:
                     if node.name == name:
                         line_nb = node.lineno
                         line = file_content.splitlines()[line_nb - 1].strip()
-                        matches += f"{file_path}:{line_nb}\t{line}\n"
+                        vpath = to_virtual_path(file_path)
+                        matches += f"{vpath}:{line_nb}\t{line}\n"
         except (SyntaxError, FileNotFoundError, UnicodeDecodeError):
             continue
 
