@@ -17,6 +17,7 @@ dependencies = [
     "openai",
     "print-color>=0.4.8",
     "pydantic",
+    "pytest",
     "python-dotenv",
 ]
 

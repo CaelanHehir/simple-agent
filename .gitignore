@@ -7,21 +7,21 @@ uv.lock
 
 # Caches
 .mypy_cache
+.pytest_cache
 __pycache__
 
 # Documents
 TODO.md
-subject.pdf
-agent_smith.pdf
+*.pdf
 
 # Mac
 .DS_Store
 
 # test files
 test.*
-tests/
 src/sandbox/test.py
 moulinette/
 *.excalidraw
 exams/
 evaluations/
+*.log
