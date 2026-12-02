@@ -1,0 +1,8 @@
+{
+  "provider": "openrouter",
+  "provider_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "task_id": "django__django-11066",
+  "passed": true,
+  "agent_returncode": 0
+}

@@ -1,0 +1,8 @@
+{
+  "provider": "gemini",
+  "provider_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "model": "gemini-3.5-flash",
+  "task_id": "sympy__sympy-23534",
+  "passed": false,
+  "agent_returncode": 0
+}
