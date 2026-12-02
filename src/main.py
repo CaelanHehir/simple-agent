@@ -1,8 +1,10 @@
 import json
 import os
 import shlex
+import signal
 import sys
-from typing import Optional
+from types import FrameType
+from typing import Any, Optional
 from dotenv import load_dotenv
 import fire
 from pydantic import ValidationError
@@ -27,6 +29,16 @@ from src.docker_comp.docker_create import Docker
 
 MBPP_CONFIG_PATH = "configs/mbpp.json"
 SWEBENCH_CONFIG_PATH = "configs/swebench.json"
+
+
+def _handle_sigterm(signum: int, _frame: FrameType | None) -> None:
+    """Convert SIGTERM into SystemExit so finally/context cleanups run."""
+    raise SystemExit(128 + signum)
+
+
+def install_sigterm_handler() -> None:
+    """Register the graceful SIGTERM handler for external timeouts."""
+    signal.signal(signal.SIGTERM, _handle_sigterm)
 
 
 class AgentCLI:
@@ -80,7 +92,7 @@ class AgentCLI:
                 "must start with 'http://' or 'https://'"
             )
 
-    def _load_task(self, task_file: str, model_cls):
+    def _load_task(self, task_file: str, model_cls: type[Any]) -> Any:
         try:
             with open(task_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -109,7 +121,7 @@ class AgentCLI:
                 f"for {model_cls.__name__}: {errors}"
             ) from e
 
-    def prompt(self, bench):
+    def prompt(self, bench: str) -> None:
         if bench == "mbpp":
             self.prompt_sys = MBPP_SYSTEM_PROMPT.replace(
                 "{{TOOLS_MANUAL}}", self.sandbox.manual
@@ -134,7 +146,7 @@ class AgentCLI:
         output: Optional[str] = None,
         model_name: Optional[str] = None,
         provider_url: Optional[str] = None,
-    ):
+    ) -> None:
         """Run the agent on a SWE-bench task.
 
         Example:
@@ -142,6 +154,7 @@ class AgentCLI:
                 --output=solution.json --model_name="openai/gpt-oss-120b" \\
                 --provider_url="https://api.groq.com/openai/v1"
         """
+        install_sigterm_handler()
         try:
             self.init_agent(
                 task_file,
@@ -156,8 +169,9 @@ class AgentCLI:
             try:
                 with self.sandbox:
                     self.llm.agent_loop(BENCH_SWE, self.sandbox.execute)
-                self.output(self.llm, output)
             finally:
+                if output and hasattr(self, "llm"):
+                    self.output(self.llm, output)
                 self.docker.exit_docker()
         except (ValueError, FileNotFoundError, OSError) as e:
             print(f"[Argument Error] {e}", file=sys.stderr)
@@ -169,7 +183,7 @@ class AgentCLI:
         output: Optional[str] = None,
         model_name: Optional[str] = None,
         provider_url: Optional[str] = None,
-    ):
+    ) -> None:
         """Run the agent on an MBPP task.
 
         Example:
@@ -177,6 +191,7 @@ class AgentCLI:
                 --output=solution.json --model_name="openai/gpt-oss-120b" \\
                 --provider_url="https://api.groq.com/openai/v1"
         """
+        install_sigterm_handler()
         try:
             self.init_agent(
                 task_file,
@@ -188,15 +203,18 @@ class AgentCLI:
                 MBPP_CONFIG_PATH,
                 DEFAULT_STDIO_MBPP_SERVER,
             )
-            with self.sandbox:
-                self.llm.agent_loop(BENCH_MBPP, self.sandbox.execute)
-            self.output(self.llm, output)
+            try:
+                with self.sandbox:
+                    self.llm.agent_loop(BENCH_MBPP, self.sandbox.execute)
+            finally:
+                if output and hasattr(self, "llm"):
+                    self.output(self.llm, output)
 
         except (ValueError, FileNotFoundError, OSError) as e:
             print(f"[Argument Error] {e}", file=sys.stderr)
             sys.exit(1)
 
-    def output(self, llm, output):
+    def output(self, llm: LLM_Manager, output: str) -> None:
         with open(output, "w", encoding="utf-8") as f:
             json.dump(
                 llm.so_out.model_dump(),
@@ -207,16 +225,19 @@ class AgentCLI:
 
     def init_agent(
         self,
-        task_file,
-        output,
-        model_name,
-        provider_url,
-        taskinput,
-        bench,
-        config_path,
-        server,
-    ):
+        task_file: Optional[str],
+        output: Optional[str],
+        model_name: Optional[str],
+        provider_url: Optional[str],
+        taskinput: type[Any],
+        bench: str,
+        config_path: str,
+        server: str,
+    ) -> None:
         self._validate_args(task_file, output, model_name, provider_url)
+        assert task_file is not None
+        assert model_name is not None
+        assert provider_url is not None
         self.task = self._load_task(task_file, taskinput)
         if bench == "mbpp":
             self.solution_out = SolutionOutput(
@@ -260,6 +281,8 @@ class AgentCLI:
                 self.prompt_user,
             )
         except BaseException:
+            if hasattr(self, "sandbox"):
+                self.sandbox.close()
             if bench != "mbpp" and hasattr(self, "docker"):
                 self.docker.exit_docker()
             raise

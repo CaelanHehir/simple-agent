@@ -10,7 +10,7 @@ class Docker:
         self.container = None
         self.init_docker(dck_img, eval_script)
 
-    def init_docker(self, dck_img, eval_script):
+    def init_docker(self, dck_img: str, eval_script: str) -> None:
         if os.path.isdir(TESTBED_PATH):
             shutil.rmtree(TESTBED_PATH)
         os.makedirs(TESTBED_PATH)
@@ -35,8 +35,9 @@ class Docker:
             "chown -R \"$owner\" /tnc/testbed && "
             "rm -rf /testbed && "
             "ln -s /tnc/testbed /testbed && "
-            "git -C /testbed config core.fileMode false && "
-            "git config --global --add safe.directory /testbed"
+            "git config --global --add safe.directory /tnc/testbed && "
+            "git config --global --add safe.directory /testbed && "
+            "git -C /testbed config core.fileMode false"
         )
         try:
             container.exec_run(["bash", "-c", setup_cmd])
@@ -46,7 +47,7 @@ class Docker:
         os.environ["DOCKER_CONTAINER_ID"] = container.id
         os.environ["TESTBED_PATH"] = TESTBED_PATH
 
-    def exit_docker(self):
+    def exit_docker(self) -> None:
         if self.container is not None:
             try:
                 self.container.exec_run([
