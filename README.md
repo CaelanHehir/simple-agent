@@ -87,12 +87,15 @@ MISTRAL_API_KEY=your_mistral_key
 You can run the agent using either the unified `agent-smith` CLI or the benchmark-specific scripts (`agent_mbpp.py` / `agent_swebench.py`).
 
 #### Required Arguments
+Both hyphenated (`--task-file`, `--model-name`, `--provider-url`) and underscored (`--task_file`, `--model_name`, `--provider_url`) flag forms are accepted (via `python-fire`).
+
 | Argument | Description |
 |---|---|
-| `--task_file` | Path to the input task JSON file (`MBPPTaskInput` or `SWEBenchTaskInput` format) |
+| `--task-file` | Path to the input task JSON file (`MBPPTaskInput` or `SWEBenchTaskInput` format) |
 | `--output` | Path where the resulting `SolutionOutput` JSON file will be written |
-| `--model_name` | LLM model identifier (e.g. `openai/gpt-oss-120b`, `qwen/qwen3-235b-a22b-2507`) |
-| `--provider_url` | Base URL of the LLM API provider (`https://api.groq.com/openai/v1` or `https://openrouter.ai/api/v1`) |
+| `--model-name` | LLM model identifier (e.g. `openai/gpt-oss-120b`, `qwen/qwen3-235b-a22b-2507`) |
+| `--provider-url` | Base URL of the LLM API provider (`https://api.groq.com/openai/v1` or `https://openrouter.ai/api/v1`) |
+| `--max-iterations` | *(Optional)* Override the maximum agent iterations (clamped to the benchmark limit) |
 
 #### MBPP Benchmark
 ```bash
@@ -132,6 +135,19 @@ uv run agent-smith agent_swebench \
 
 ### Running the Sandbox & MCP Servers Standalone
 The sandbox can be launched directly in interactive REPL mode (or fed a script via `stdin`) with an optional configuration template (`sandbox_template.json`, `configs/mbpp.json`, or `configs/swebench.json`):
+```bash
+# Launch interactive sandbox with defaults
+uv run sandbox
+
+# With custom configuration
+uv run sandbox sandbox_template.json
+
+# With MBPP tools (stdio)
+uv run sandbox --mcp-stdio "python mcp_tools_mbpp.py" configs/mbpp.json
+
+# With an MCP server over streamable HTTP
+uv run sandbox --mcp-server http://127.0.0.1:8000/mcp
+```
 
 For SWE-bench tools, replace `mcp_tools_mbpp.py` with `mcp_tools_swebench.py` (optionally setting `TESTBED_PATH` to the target repository directory).
 
@@ -245,7 +261,7 @@ The tools are plain Python functions exposed through a FastMCP server. Each modu
 
 ##### `read_file(filepath, start_line, end_line)`
 - Line numbers are 1-based and `end_line` is inclusive. Out-of-range values are clamped.
-- Every line is prefixed with its number (`12.<tab>content`), so the model can refer to exact lines when editing.
+- Every line is prefixed with its number (`12: content`), so the model can refer to exact lines when editing.
 - A range entirely past the end of the file returns an empty string.
 
 ##### `edit_file(filepath, old_str, new_str)`
@@ -273,11 +289,11 @@ The tools are plain Python functions exposed through a FastMCP server. Each modu
 #### Execution tools (SWE-bench)
 ##### `run_command(command, workdir=None)`
 - Runs through `execute` with `TOOL_TIMEOUT` (see above for the execution model).
-- On exit code 0 it returns `stdout`. On a non-zero exit it returns `stderr`. The other stream and the exit code are not included.
+- Returns `exit_code`, `stdout`, and `stderr`.
 - A timeout raises `McpToolError`.
 
 ##### `run_tests()`
-- Runs `bash eval.sh` inside `$TESTBED_PATH` and returns its output, using the same stdout/stderr rule as `run_command`.
+- Runs `bash /eval.sh` inside the container (or `bash eval.sh` inside `$TESTBED_PATH` without Docker) and returns its `stderr` and `stdout`, reverting any test-file changes made by `eval.sh` afterward so `get_patch()` stays clean.
 
 ##### `get_patch()`
 - Runs `git add -N -- .` (intent-to-add) so that newly created files appear in the diff, then `git -c core.fileMode=false diff`. The `core.fileMode=false` option stops permission-bit changes from polluting the patch.
@@ -300,22 +316,25 @@ The tools are plain Python functions exposed through a FastMCP server. Each modu
 ### Benchmark Results & Analysis
 We evaluated Agent Smith on both MBPP and SWE-bench Verified tasks using tests from the provided `moulinette`. The full multi-model, multi-provider comparison and backing `solution.json` traces are documented in `BENCHMARK_REPORT.md` (with traces stored under `docs/benchmarks/`).
 
-#### Summary (openai/gpt-oss-120b on Groq free tier)
+#### Summary (`openai/gpt-oss-120b` on Groq free tier)
 | Benchmark | Result | Required Threshold | Notes |
 |---|---|---|---|
 | MBPP (5 random tasks) | 5 / 5 PASS | 4 / 5 | Completed in ~50s total, well under all token and iteration limits |
-| SWE-bench (4 verified tasks) | 4 / 4 PASS | 2 / 3 | All patches validated with clean Docker container cleanup |
+| SWE-bench (7 verified tasks) | 7 / 7 PASS | 2 / 3 | All patches validated with clean Docker container cleanup (`qwen/qwen3.8-27b` and `baidu/ernie-5.5-flash-preview:free` also scored 7 / 7) |
 
-#### Sample SWE-bench runs (openai/gpt-oss-120b on Groq)
+#### SWE-bench runs (`openai/gpt-oss-120b` on Groq — matching `docs/benchmarks/groq__openai_gpt-oss-120b/`)
 | Task ID | Status | Iterations (<= 30) | Input Tokens (<= 300k) | Output Tokens (<= 10k) | Time (<= 900s) |
 |---|---|---:|---:|---:|---:|
-| sympy__sympy-13480 | PASS | 3 | 11,115 | 175 | 14.1s |
-| scikit-learn__scikit-learn-13439 | PASS | 5 | 19,416 | 1,909 | 13.5s |
-| django__django-11066 | PASS | 6 | 31,174 | 2,986 | 18.5s |
-| scikit-learn__scikit-learn-11310 | PASS | 18 | 97,736 | 4,557 | 63.8s |
+| `sympy__sympy-13480` | PASS | 4 | 15,016 | 321 | 15.2s |
+| `sympy__sympy-14711` | PASS | 5 | 21,425 | 794 | 18.4s |
+| `django__django-11066` | PASS | 8 | 42,189 | 3,837 | 43.6s |
+| `pydata__xarray-4629` | PASS | 8 | 42,527 | 3,681 | 57.5s |
+| `scikit-learn__scikit-learn-13439` | PASS | 10 | 48,938 | 5,315 | 49.4s |
+| `sympy__sympy-23534` | PASS | 14 | 69,551 | 3,455 | 57.6s |
+| `scikit-learn__scikit-learn-11310` | PASS | 25 | 148,293 | 9,058 | 205.0s |
 
 #### What mattered most during tuning
-- **Nested code fences:** Earlier runs on `scikit-learn__scikit-learn-13439` took 29 iterations (152k input tokens, 165.2s) because the model sometimes wrapped its thought and inner Python block inside an outer Python code fence, causing 10 repeated syntax errors. Updating `format_python` in `src/llm/formatting.py` to unwrap nested fences brought the same task down to 5 iterations (19.4k input tokens, 13.5s).
+- **Nested code fences:** Earlier tuning runs on `scikit-learn__scikit-learn-13439` took 29 iterations (152k input tokens, 165.2s) because the model sometimes wrapped its thought and inner Python block inside an outer Python code fence, causing 10 repeated syntax errors. Updating `format_python` in `src/llm/formatting.py` to unwrap nested fences brought the same task down to 5 iterations (19.4k input tokens, 13.5s) in our Ablation 1 test (see `BENCHMARK_REPORT.md`).
 - **Context size vs. free-tier TPM:** Groq's free tier enforces an 8,000 TPM per-key limit. Keeping the last four turns verbatim, compacting older observations to ~260 characters, capping individual observations at 2,500 characters, and rotating keys in round-robin kept requests under the per-key ceiling.
 - **Line-number formatting:** Switching `read_file` prefixes from `N.<tab>` to `N: ` stopped models from miscounting indentation when copying lines into `edit_file`.
 - **Submission guard:** Rejecting SWE-bench `final_answer()` calls that do not start with `diff --git` prevented premature empty submissions on the first turn, while the `finally` fallback submits `get_patch()` if the budget expires after a valid edit has already been made.
@@ -376,7 +395,7 @@ The goal here was not necessarily to set deadlines, but rather show the general 
 
 
 #### Technical Documentation
-- [Agent benchmark report](docs/benchmarks/BENCHMARK_REPORT.md)
+- [Agent benchmark report](BENCHMARK_REPORT.md)
 - [Concepts touched on in the sandbox](docs/sandbox/CONCEPTS.md)
 - [Decisions made for the sandbox implementation](docs/sandbox/DECISIONS.md)
 
