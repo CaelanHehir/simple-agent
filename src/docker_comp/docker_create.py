@@ -1,14 +1,49 @@
 import os
 import shutil
+import subprocess
+import sys
 import docker
 from src.constants import TESTBED_PATH
+
+_WATCHDOG_SCRIPT = (
+    "import subprocess, sys; "
+    "sys.stdin.read(); "
+    "subprocess.run(['docker', 'rm', '-f', sys.argv[1]], "
+    "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)"
+)
 
 
 class Docker:
     def __init__(self, dck_img: str, eval_script: str):
         self.client = docker.from_env()
         self.container = None
+        self._watchdog: subprocess.Popen[bytes] | None = None
         self.init_docker(dck_img, eval_script)
+
+    def _start_watchdog(self, container_id: str) -> None:
+        """Spawn a detached watchdog that removes the container on pipe EOF
+        (e.g. if this process receives SIGKILL)."""
+        self._watchdog = subprocess.Popen(
+            [sys.executable, "-c", _WATCHDOG_SCRIPT, container_id],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+    def _stop_watchdog(self) -> None:
+        if self._watchdog is not None:
+            try:
+                self._watchdog.terminate()
+                if self._watchdog.stdin is not None:
+                    self._watchdog.stdin.close()
+                self._watchdog.wait(timeout=3)
+            except Exception:
+                try:
+                    self._watchdog.kill()
+                except Exception:
+                    pass
+            self._watchdog = None
 
     def init_docker(self, dck_img: str, eval_script: str) -> None:
         if os.path.isdir(TESTBED_PATH):
@@ -27,6 +62,7 @@ class Docker:
             volumes={TESTBED_PATH: {"bind": "/tnc/testbed", "mode": "rw"}}
         )
         self.container = container
+        self._start_watchdog(container.id)
         setup_cmd = (
             "owner=$(stat -c '%u:%g' /tnc/testbed) && "
             "mv /tnc/testbed/eval.sh /eval.sh && "
@@ -61,3 +97,4 @@ class Docker:
             except Exception:
                 pass
             self.container = None
+        self._stop_watchdog()
