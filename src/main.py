@@ -146,6 +146,7 @@ class AgentCLI:
         output: Optional[str] = None,
         model_name: Optional[str] = None,
         provider_url: Optional[str] = None,
+        max_iterations: Optional[int] = None,
     ) -> None:
         """Run the agent on a SWE-bench task.
 
@@ -168,7 +169,11 @@ class AgentCLI:
             )
             try:
                 with self.sandbox:
-                    self.llm.agent_loop(BENCH_SWE, self.sandbox.execute)
+                    self.llm.agent_loop(
+                        BENCH_SWE,
+                        self.sandbox.execute,
+                        max_iterations=max_iterations,
+                    )
             finally:
                 if output and hasattr(self, "llm"):
                     self.output(self.llm, output)
@@ -183,6 +188,7 @@ class AgentCLI:
         output: Optional[str] = None,
         model_name: Optional[str] = None,
         provider_url: Optional[str] = None,
+        max_iterations: Optional[int] = None,
     ) -> None:
         """Run the agent on an MBPP task.
 
@@ -205,7 +211,11 @@ class AgentCLI:
             )
             try:
                 with self.sandbox:
-                    self.llm.agent_loop(BENCH_MBPP, self.sandbox.execute)
+                    self.llm.agent_loop(
+                        BENCH_MBPP,
+                        self.sandbox.execute,
+                        max_iterations=max_iterations,
+                    )
             finally:
                 if output and hasattr(self, "llm"):
                     self.output(self.llm, output)
