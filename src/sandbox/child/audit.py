@@ -158,7 +158,7 @@ class SandboxAudit:
         if not roots:
             return False
         if isinstance(raw_path, int):
-            return raw_path in (0, 1, 2)
+            return False
         if not isinstance(raw_path, (str, bytes, os.PathLike)):
             return False
         try:
