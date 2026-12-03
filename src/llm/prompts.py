@@ -1,22 +1,5 @@
 # flake8: noqa
 
-from typing import List
-from pydantic import BaseModel, Field
-
-
-class MBPPTaskInput(BaseModel):
-    """Input for MBPP task evaluation."""
-    task_id: int
-    task_definition: str
-    function_definition: str
-    test_imports: List[str] = Field(default_factory=list)
-    test_list: List[str] = Field(default_factory=list)
-
-
-def build_task_information(task: MBPPTaskInput) -> str:
-    return ""
-
-
 MBPP_SYSTEM_PROMPT = r"""You are Agent Smith, an autonomous Python code agent. You solve ONE programming task by repeating a Thought -> Code -> Observation loop, then submit with final_answer().
 
 ## Reply format (every turn, nothing else)
