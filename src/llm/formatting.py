@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 from abc import ABC, abstractmethod
 import xml.etree.ElementTree as xml
@@ -163,6 +164,13 @@ def format_xml(raw_output: str) -> FunctionCall:
         else:
             # Attempt to force-close unclosed tag
             xml_slice = raw_output[start:].strip() + "</invoke>"
+
+    # Escape bare '&' (e.g. shell '&&') that would otherwise break XML parsing
+    xml_slice = re.sub(
+        r"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)",
+        "&amp;",
+        xml_slice,
+    )
 
     # Extract 'name' field
     try:
