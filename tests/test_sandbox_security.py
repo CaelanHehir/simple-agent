@@ -72,7 +72,6 @@ def test_allowed_builtins_and_classes_succeed() -> None:
     "exec('x = 1')",
     "compile('1', '<x>', 'eval')",
     "globals()",
-    "open('/etc/passwd')",
 ])
 def test_blocked_builtins_fail(snippet: str) -> None:
     cfg = SandboxConfig()
@@ -80,6 +79,17 @@ def test_blocked_builtins_fail(snippet: str) -> None:
         res = sb.execute(snippet)
     assert res.outcome == Outcome.RUNTIME
     assert "NameError" in res.llm_feedback
+
+
+def test_default_open_blocks_outside_and_ipc_fds() -> None:
+    cfg = SandboxConfig()
+    with Sandbox(cfg) as sb:
+        r_etc = sb.execute("open('/etc/passwd')")
+        r_fd = sb.execute("open(1, 'w')")
+    assert r_etc.outcome == Outcome.RUNTIME
+    assert "PermissionError" in r_etc.llm_feedback
+    assert r_fd.outcome == Outcome.RUNTIME
+    assert "PermissionError" in r_fd.llm_feedback
 
 
 @pytest.mark.parametrize("snippet", [
