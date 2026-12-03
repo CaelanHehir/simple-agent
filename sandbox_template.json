@@ -7,7 +7,7 @@
         "len", "iter", "next", "enumerate", "zip", "map", "filter",
         "sorted", "reversed", "all", "any",
         "isinstance", "issubclass", "callable", "hash", "type", "dir",
-        "print",
+        "print", "open",
         "__build_class__", "object", "super",
         "property", "staticmethod", "classmethod",
         "Exception", "ArithmeticError", "AssertionError", "AttributeError",

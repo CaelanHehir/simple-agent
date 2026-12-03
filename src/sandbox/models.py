@@ -58,8 +58,8 @@ class SandboxConfig(SandboxModel):
         "sorted", "reversed", "all", "any",
         # introspection (safe subset)
         "isinstance", "issubclass", "callable", "hash", "type", "dir",
-        # output
-        "print",
+        # output & files (file access enforced by SandboxAudit allowlist)
+        "print", "open",
         # needed by the `class` statement, and common in class bodies
         "__build_class__", "object", "super",
         "property", "staticmethod", "classmethod",
