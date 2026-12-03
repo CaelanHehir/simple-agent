@@ -106,7 +106,9 @@ class LLM_Manager:
 
     def _is_reasoning_model(self) -> bool:
         name = self.name.lower()
-        markers = ("gpt-oss", "qwen3", "deepseek-r1", "qwq", "o1", "o3", "o4")
+        markers = (
+            "gpt-oss", "qwen3", "deepseek-r1", "qwq", "ernie", "o1", "o3", "o4"
+        )
         return any(m in name for m in markers)
 
     def generate_response(self, context: str, bench: Sequence[int]) -> str:
