@@ -216,13 +216,13 @@ def test_edit_file_rejects_new_lint_error_and_preserves_file(
     with pytest.raises(McpToolError) as exc_info:
         edit_file(
             "/testbed/clean.py",
-            "def greet():",
-            "import os\n\n\ndef greet():",
+            "    return 'hi'",
+            "    return unknown_var",
         )
 
     msg = str(exc_info.value)
     assert "Edit introduced lint errors:" in msg
-    assert "F401" in msg
+    assert "F821" in msg
     assert target.read_text(encoding="utf-8") == original
 
 
