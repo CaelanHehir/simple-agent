@@ -1,6 +1,6 @@
 import fire
 from dotenv import load_dotenv
-from src.main import AgentCLI
+from src.agent_cli import AgentCLI
 
 
 def main() -> None:

@@ -57,7 +57,7 @@ def test_sigterm_flushes_output_and_kills_sandbox_and_mcp(
     driver = f"""
 import json, time
 from pathlib import Path
-from src.main import install_sigterm_handler
+from src.agent_cli import install_sigterm_handler
 from src.sandbox.loader import load_sandbox_config
 from src.sandbox.parent.sandbox import Sandbox
 
@@ -112,7 +112,7 @@ def test_sigterm_during_busy_sandbox_leaves_no_orphan(tmp_path: Path) -> None:
     driver = f"""
 import json
 from pathlib import Path
-from src.main import install_sigterm_handler
+from src.agent_cli import install_sigterm_handler
 from src.sandbox.models import SandboxConfig
 from src.sandbox.parent.sandbox import Sandbox
 
