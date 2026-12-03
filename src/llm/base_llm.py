@@ -28,6 +28,8 @@ class LLM_Manager:
         self.list_step: list[StepMetrics] = []
         self.step = 1
         self.retries = 0
+        self.step_retries = 0
+        self.last_error: str | None = None
         self.in_tk = 0
         self.ou_tk = 0
         self.key_try = 0
@@ -134,7 +136,7 @@ class LLM_Manager:
             self.list_step.append(
                 StepMetrics(
                     step=self.step,
-                    retries=self.retries,
+                    retries=self.step_retries,
                     llm_output=content,
                     sandbox_input=context,
                     sandbox_output=context,
@@ -146,6 +148,7 @@ class LLM_Manager:
                 )
             )
             self.step += 1
+            self.step_retries = 0
             self.key_try = 0
             self.backoff_rounds = 0
             if len(self.api_keys) > 1:
@@ -154,6 +157,8 @@ class LLM_Manager:
             return content
         except openai.RateLimitError as e:
             self.retries += 1
+            self.step_retries += 1
+            self.last_error = f"{type(e).__name__}: {e}"
             print(
                 f"[Rotation] Key #{self.current_idx + 1}/{len(self.api_keys)} "
                 f"rate-limited ({type(e).__name__}: {e})"
@@ -183,6 +188,7 @@ class LLM_Manager:
             openai.APITimeoutError,
             openai.APIStatusError,
         ) as e:
+            self.last_error = f"{type(e).__name__}: {e}"
             print(
                 f"[Rotation] Key #{self.current_idx + 1}/{len(self.api_keys)} "
                 f"failed ({type(e).__name__}: {e}), rotating..."
@@ -191,6 +197,7 @@ class LLM_Manager:
                 del self.history[:2]
             self.rotate_key()
             self.retries += 1
+            self.step_retries += 1
             return self.generate_response(context, bench)
 
     def stop(self, bench: Sequence[int]) -> bool:
@@ -241,13 +248,21 @@ class LLM_Manager:
         self,
         bench: Sequence[int],
         sandbox: Callable[[str], ExecutionResult],
+        max_iterations: int | None = None,
     ) -> None:
+        if max_iterations is not None:
+            if max_iterations < 1:
+                raise ValueError("max_iterations must be >= 1")
+            bench = (min(max_iterations, bench[0]), bench[1], bench[2],
+                     bench[3])
         sandbox_res = None
         try:
             while not self.stop(bench):
                 try:
                     raw = self.generate_response(self.context, bench)
                 except KeyError:
+                    if not self.last_error:
+                        self.last_error = "All API keys exhausted"
                     break
                 print('\n' + f"LLM output: {raw}")
                 res = multi_formatter(raw)
@@ -266,6 +281,8 @@ class LLM_Manager:
                         code_str = code_str.replace(
                             'final_answer("")', 'final_answer(get_patch())'
                         )
+                    if self.list_step:
+                        self.list_step[-1].sandbox_input = code_str
                     sandbox_res = sandbox(code_str)
                     if res.malformed_input:
                         note = (
@@ -331,9 +348,14 @@ class LLM_Manager:
         if sandbox_res and sandbox_res.final_answer is not None:
             self.so_out.success = True
             self.so_out.solution = str(sandbox_res.final_answer)
+            self.so_out.error = None
         else:
             self.so_out.success = False
             self.so_out.solution = ""
+            self.so_out.error = (
+                self.last_error
+                or "Stopped before final_answer() (budget or limit reached)"
+            )
 
         self.so_out.iterations = len(self.list_step)
         self.so_out.total_requests = len(self.list_step) + self.retries
