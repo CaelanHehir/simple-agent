@@ -28,7 +28,7 @@ all:
 	@printf "  - $(CYAN)make lint$(RES): run flake8 and mypy.\n"
 	@printf "  - $(CYAN)make lint-strict$(RES): same as lint but with --strict flag for mypy.\n"
 	@printf "  - $(CYAN)make tests$(RES): run the pytest unit and integration test suite.\n"
-	@printf "  - $(CYAN)make lima_test_vm$(RES): open a shell in a Linux VM (Lima) to run the exam scripts.\n\n"
+	@printf "  - $(CYAN)make lima_vm$(RES): open a shell in a Linux VM (Lima) to run the exam scripts.\n\n"
 
 
 install:
@@ -81,4 +81,4 @@ lima_vm:
 	@printf "$(GREEN)    Stop the VM with 'limactl stop $(LIMA_VM)'.$(RES)\n"
 	@limactl shell --workdir /app $(LIMA_VM)
 
-.PHONY: all install clean lint lint-strict tests lima_test_vm
+.PHONY: all install clean lint lint-strict tests lima_vm

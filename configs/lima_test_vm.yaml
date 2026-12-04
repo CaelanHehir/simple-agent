@@ -2,7 +2,7 @@
 # Agent, moulinette and dockerd all run in this one VM, so docker bind mounts
 # (/tmp/test_bed -> /tnc/testbed) and chown behave like on a Linux host.
 #
-# Mounts are set by `make lima_test_vm` (they need absolute host paths):
+# Mounts are set by `make lima_vm` (they need absolute host paths):
 #   Agent_Smith -> /app, ../moulinette -> /moulinette,
 #   ../exams -> /exams, ../evaluations -> /evaluations
 # Based on Lima's docker-rootful template, without the default home mount.

@@ -23,10 +23,10 @@ def search_code(pattern: str, file_pattern: str) -> str:
 
     Returns:
         A string containing all found occurrences of 'pattern' in the \
-        corresponding files.
+        corresponding files, or "No matches found.".
 
     Raises:
-        McpToolError, if no matching files were found.
+        McpToolError, if 'file_pattern' is outside the testbed.
     """
     tool_used = f"search_code('{pattern}', '{file_pattern}')"
     matches = ""
@@ -64,7 +64,7 @@ def search_code(pattern: str, file_pattern: str) -> str:
                     line = file_content[i].strip()
                     if pattern in line:
                         vpath = to_virtual_path(file_path)
-                        matches += f"{vpath}:{i + 1}\t{line}\n"
+                        matches += f"{vpath}:{i + 1} {line}\n"
         except (OSError, UnicodeDecodeError):
             continue
     if not matches:
@@ -88,7 +88,7 @@ def search_function_or_class_definition_in_code(name: str) -> str:
     Example:
         search_function_or_class_definition_in_code("Generator")
 
-        output: <filepath> <line> class Generator(...)
+        output: <filepath>:<line> class Generator(...)
     """
     matches = ""
     root = get_testbed_root()
@@ -158,7 +158,7 @@ def find_references(name: str, filepath: str, line: int) -> str:
         if ref_path == target and ref.line == line:
             continue
         rel = os.path.relpath(ref_path, repo_root)
-        matches += (f"{rel}:{ref.line}    "
+        matches += (f"{rel}:{ref.line} "
                     f"{ref.get_line_code().strip()}\n")
 
     if not matches:

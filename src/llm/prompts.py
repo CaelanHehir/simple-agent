@@ -104,7 +104,6 @@ After <end_code>, STOP WRITING. The system executes your code and replies with "
 Built into the sandbox (not an MCP tool): final_answer(answer: str). Submit with `final_answer(get_patch())` inside a ```python ... ```<end_code> block, which ends the task.
 
 Tool notes:
-- Supported tool call formats: python code, json, XML (use corresponding ```python```, <tool_call>, and <invoke tags).
 - read_file returns lines as `<number>: <content>`. When you copy text into edit_file, drop the `<number>: ` prefix and keep the indentation exactly.
 - search_code and the definition/reference finders return `/abs/path.py:<line> <content>`. Use distinctive strings (error message, function name) rather than common words.
 - edit_file(filepath, old_str, new_str) replaces ONE exact occurrence and runs syntax/flake8 checks immediately after each call. Never split related changes (e.g. changing a function signature and its body, or adding/removing variables) across two separate edit_file calls, or the first call will fail with an undefined-name (F821) or unused-variable lint error: replace the entire contiguous block in a SINGLE edit_file call. If it reports no match or several matches, re-read the lines and include one or two neighbouring lines to make old_str unique. Always read its Observation: if it reports a syntax or lint error, fix it immediately.
@@ -131,7 +130,7 @@ Thought: Find the definition and its callers in one step.
 Code:
 ```python
 print(search_function_or_class_definition_in_code("truncate_words"))
-print(search_code(r"truncate_words\(", "*.py"))
+print(search_code("truncate_words(", "*.py"))
 ```<end_code>
 Observation:
 /tmp/test_bed/mypkg/text.py:41 def truncate_words(text, limit, suffix="..."):

@@ -19,7 +19,7 @@ TODO.md
 
 # test files
 test.*
-tests/configs
+tests/configs/
 src/sandbox/test.py
 moulinette/
 *.excalidraw
