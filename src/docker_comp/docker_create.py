@@ -76,7 +76,15 @@ class Docker:
             "git -C /testbed config core.fileMode false"
         )
         try:
-            container.exec_run(["bash", "-c", setup_cmd])
+            # run from / : setup_cmd deletes /testbed, the image's workdir
+            exit_code, out = container.exec_run(
+                ["bash", "-c", setup_cmd], workdir="/"
+            )
+            if exit_code != 0:
+                raise OSError(
+                    f"testbed setup failed (exit {exit_code}): "
+                    f"{out.decode(errors='replace').strip()[-500:]}"
+                )
         except BaseException:
             self.exit_docker()
             raise
