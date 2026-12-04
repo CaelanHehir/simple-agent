@@ -1,7 +1,4 @@
 # Variables
-SRC		= src
-DEBUG	= pdb
-
 GREEN	= \033[32m
 YELLOW	= \033[33m
 RED		= \033[31m
@@ -13,16 +10,14 @@ RESET	= $(RES)
 SUCCESS	= $(BOLD)$(GREEN)
 TRASH	= .venv .mypy_cache .pytest_cache ./src/__pycache__ ./src/*/__pycache__ ./src/*/*/__pycache__ ./tests/__pycache__
 
-# Linux test container: the repo is shared live at /app; the Linux venv lives
-# in /tmp/venv (never in ./.venv, which holds the macOS one)
-LINUX_IMAGE	= ghcr.io/astral-sh/uv:python3.10-bookworm-slim
-# run at container start: git is missing from the image, and the exam script
-# (set -e) dies silently on `git init` / `git commit` before test 7; identity
-# for the commit; the mounted repo isn't owned by the container's user
-LINUX_SETUP	= apt-get update -qq > /dev/null && apt-get install -y -qq git > /dev/null \
-	&& git config --global user.name test \
-	&& git config --global user.email test@test \
-	&& git config --global --add safe.directory '*'
+# Lima test VM for macOS
+LIMA_VM		= agent-smith
+LIMA_CONFIG	= lima_test_vm.yaml
+RANK_DIR	= $(abspath $(CURDIR)/..)
+LIMA_MOUNTS	= [{"location": "$(CURDIR)", "mountPoint": "/app", "writable": true}, \
+	{"location": "$(RANK_DIR)/moulinette", "mountPoint": "/moulinette", "writable": true}, \
+	{"location": "$(RANK_DIR)/exams", "mountPoint": "/exams", "writable": true}, \
+	{"location": "$(RANK_DIR)/evaluations", "mountPoint": "/evaluations", "writable": true}]
 
 # Rules
 all:
@@ -33,7 +28,7 @@ all:
 	@printf "  - $(CYAN)make lint$(RES): run flake8 and mypy.\n"
 	@printf "  - $(CYAN)make lint-strict$(RES): same as lint but with --strict flag for mypy.\n"
 	@printf "  - $(CYAN)make tests$(RES): run the pytest unit and integration test suite.\n"
-	@printf "  - $(CYAN)make linux_test_container$(RES): open a Linux shell (Docker) with the repo in /app.\n\n"
+	@printf "  - $(CYAN)make lima_test_vm$(RES): open a shell in a Linux VM (Lima) to run the exam scripts.\n\n"
 
 
 install:
@@ -73,11 +68,17 @@ tests:
 	@printf "$(GREEN)Running test suite...$(RES)\n"
 	@uv run pytest -v
 
-linux_test_container:
-	@docker info > /dev/null 2>&1 || { printf "Docker is not running: start Docker Desktop first.\n"; exit 1; }
-	@printf "$(GREEN)--> Linux shell, repo in /app. Run 'uv sync' first, then e.g.:$(RES)\n"
-	@printf "    cat exams/sandbox_tests/test_memory.py | uv run sandbox exams/sandbox_tests/sandbox_config_resources.json\n"
-	@docker run --rm -it -v "$(CURDIR)":/app -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv $(LINUX_IMAGE) \
-		bash -c "$(LINUX_SETUP) && exec bash"
+# first run creates the VM (downloads Ubuntu, installs docker: a few minutes);
+# mounts are fixed at creation: `limactl delete -f $(LIMA_VM)` to apply changes
+lima_test_vm:
+	@command -v limactl > /dev/null || { printf "Lima is not installed: brew install lima\n"; exit 1; }
+	@limactl list -q 2>/dev/null | grep -qx "$(LIMA_VM)" \
+		|| limactl create --name=$(LIMA_VM) --tty=false --set '.mounts = $(LIMA_MOUNTS)' $(LIMA_CONFIG)
+	@[ "$$(limactl list --format '{{.Status}}' $(LIMA_VM))" = Running ] || limactl start $(LIMA_VM)
+	@printf "$(GREEN)--> Linux VM, repo in /app, ../moulinette in /moulinette, ../exams in /exams.$(RES)\n"
+	@printf "$(GREEN)    Venvs persist across restarts. First time: 'uv sync' in /app, 'uv sync --python 3.12' in /moulinette. Then e.g.:$(RES)\n"
+	@printf "    /exams/exam_mbpp.sh --student-path . --moulinette-path /moulinette --env-file .env\n"
+	@printf "$(GREEN)    Stop the VM with 'limactl stop $(LIMA_VM)'.$(RES)\n"
+	@limactl shell --workdir /app $(LIMA_VM)
 
-.PHONY: all install clean lint lint-strict tests linux_test_container
+.PHONY: all install clean lint lint-strict tests lima_test_vm

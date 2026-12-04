@@ -18,7 +18,7 @@ def search_code(pattern: str, file_pattern: str) -> str:
     """ Search for a specific reference in files following a certain pattern.
 
     Args:
-        pattern: The reference pattern to look for
+        pattern: The reference pattern to look for. Regexes not supported.
         file_pattern: The type of file to search through
 
     Returns:
@@ -68,7 +68,7 @@ def search_code(pattern: str, file_pattern: str) -> str:
         except (OSError, UnicodeDecodeError):
             continue
     if not matches:
-        raise McpToolError(tool_used, "No matching files were found.")
+        return "No matches found."
     return matches + "\n"
 
 
@@ -77,13 +77,18 @@ def search_function_or_class_definition_in_code(name: str) -> str:
     """ Search the testbed for a function or class definition.
 
     Args:
-        name: The name of the function or class to search for
+        name: The name of the function or class to search for.
 
     Returns:
         The function or class definition, and the location where it was found.
 
     Raises:
         McpToolError, if the function or class could not be found.
+
+    Example:
+        search_function_or_class_definition_in_code("Generator")
+
+        output: <filepath> <line> class Generator(...)
     """
     matches = ""
     root = get_testbed_root()
@@ -110,7 +115,7 @@ def search_function_or_class_definition_in_code(name: str) -> str:
                         line_nb = node.lineno
                         line = file_content.splitlines()[line_nb - 1].strip()
                         vpath = to_virtual_path(file_path)
-                        matches += f"{vpath}:{line_nb}\t{line}\n"
+                        matches += f"{vpath}:{line_nb} {line}\n"
         except (SyntaxError, FileNotFoundError, UnicodeDecodeError):
             continue
 

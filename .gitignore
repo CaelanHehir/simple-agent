@@ -4,6 +4,7 @@
 # Project setup files
 .venv
 uv.lock
+lima_test_vm.yaml
 
 # Caches
 .mypy_cache
@@ -19,6 +20,7 @@ TODO.md
 
 # test files
 test.*
+tests/configs
 src/sandbox/test.py
 moulinette/
 *.excalidraw
