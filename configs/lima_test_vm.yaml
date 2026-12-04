@@ -1,0 +1,101 @@
+# Lima VM for running the exam scripts (MBPP, SWE-bench, sandbox) on Linux.
+# Agent, moulinette and dockerd all run in this one VM, so docker bind mounts
+# (/tmp/test_bed -> /tnc/testbed) and chown behave like on a Linux host.
+#
+# Mounts are set by `make lima_test_vm` (they need absolute host paths):
+#   Agent_Smith -> /app, ../moulinette -> /moulinette,
+#   ../exams -> /exams, ../evaluations -> /evaluations
+# Based on Lima's docker-rootful template, without the default home mount.
+
+minimumLimaVersion: 2.0.0
+
+base:
+- template:_images/ubuntu-lts
+
+# Apple Silicon: native arm64 VM, x86_64 SWE-bench images run through Rosetta
+vmType: vz
+vmOpts:
+  vz:
+    rosetta:
+      enabled: true
+      binfmt: true
+
+cpus: 6
+memory: 8GiB
+# SWE-bench images are several GB each (sparse file, grows on demand)
+disk: 100GiB
+
+mountType: virtiofs
+
+# containerd is managed by Docker, not by Lima
+containerd:
+  system: false
+  user: false
+
+provision:
+- mode: system
+  script: |
+    #!/bin/sh
+    sed -i 's/host.lima.internal.*/host.lima.internal host.docker.internal/' /etc/hosts
+# docker (rootful, like the evaluation host), make, git, and uv
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    command -v docker >/dev/null 2>&1 && command -v uv >/dev/null 2>&1 && exit 0
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y ca-certificates curl git make python3
+    command -v docker >/dev/null 2>&1 || curl -fsSL https://get.docker.com | sh
+    curl -LsSf https://astral.sh/uv/0.9.30/install.sh \
+      | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+- mode: yq
+  path: /etc/systemd/system/docker.socket.d/override.conf
+  format: ini
+  expression: .Socket.SocketUser="{{.User}}"
+- mode: yq
+  path: /etc/docker/daemon.json
+  expression: |
+    .features.cdi = true |
+    .features.containerd-snapshotter = true
+# runs on every boot: hide the host's macOS .venv dirs behind VM-local ones,
+# so each project gets its own Linux venv (kept across VM restarts)
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    for m in /app /moulinette; do
+      timeout 60s bash -c "until mountpoint -q $m; do sleep 1; done"
+    done
+    for d in /app/.venv /moulinette/.venv; do
+      src="/var/lib/linux-venvs$d"
+      mkdir -p "$src" "$d"
+      chown "{{.User}}" "$src"
+      mountpoint -q "$d" || mount --bind "$src" "$d"
+    done
+# identity for the exam scripts' commits; mounted repos belong to the host user
+- mode: user
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    git config --global user.name test
+    git config --global user.email test@test
+    git config --global --add safe.directory '*'
+
+probes:
+- script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    if ! timeout 30s bash -c "until command -v docker >/dev/null 2>&1; do sleep 3; done"; then
+      echo >&2 "docker is not installed yet"
+      exit 1
+    fi
+    if ! timeout 30s bash -c "until pgrep dockerd; do sleep 3; done"; then
+      echo >&2 "dockerd is not running"
+      exit 1
+    fi
+  hint: See "/var/log/cloud-init-output.log" in the guest
+
+hostResolver:
+  hosts:
+    host.docker.internal: host.lima.internal

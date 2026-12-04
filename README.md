@@ -158,7 +158,7 @@ For SWE-bench tools, replace `mcp_tools_mbpp.py` with `mcp_tools_swebench.py` (o
 - `make lint-strict` - Run `flake8` and `mypy --strict`
 - `make tests` - Run the full `pytest` security, error-feedback, timeout, and integration test suite
 - `make clean` - Remove `.venv`, `.mypy_cache`, `.pytest_cache`, and `__pycache__` directories
-- `make linux_test_container` - Launch a Linux Docker shell with the repository mounted at `/app`
+- `make lima_vm` - Launch a Lima VM with the repository mounted at `/app` (to run the agent on MacOS).
 
 
 ## Details
@@ -333,7 +333,7 @@ We evaluated Agent Smith on both MBPP and SWE-bench Verified tasks using tests f
 | `sympy__sympy-23534` | PASS | 14 | 69,551 | 3,455 | 57.6s |
 | `scikit-learn__scikit-learn-11310` | PASS | 25 | 148,293 | 9,058 | 205.0s |
 
-#### What mattered most during tuning
+#### Impactful updates
 - **Nested code fences:** Earlier tuning runs on `scikit-learn__scikit-learn-13439` took 29 iterations (152k input tokens, 165.2s) because the model sometimes wrapped its thought and inner Python block inside an outer Python code fence, causing 10 repeated syntax errors. Updating `format_python` in `src/llm/formatting.py` to unwrap nested fences brought the same task down to 5 iterations (19.4k input tokens, 13.5s) in our Ablation 1 test (see `BENCHMARK_REPORT.md`).
 - **Context size vs. free-tier TPM:** Groq's free tier enforces an 8,000 TPM per-key limit. Keeping the last four turns verbatim, compacting older observations to ~260 characters, capping individual observations at 2,500 characters, and rotating keys in round-robin kept requests under the per-key ceiling.
 - **Line-number formatting:** Switching `read_file` prefixes from `N.<tab>` to `N: ` stopped models from miscounting indentation when copying lines into `edit_file`.
@@ -404,7 +404,8 @@ The goal here was not necessarily to set deadlines, but rather show the general 
 ### AI Usage
 Throughout our work on this project, we tried to maintain a mature use of AI in order to work faster without compromising our understanding of the subjects at hand. Our use cases for AI included:
 - Asking for exaplanations for complicated topics
-- Getting usage examples for unfamiliar libraries 
+- Getting usage examples for unfamiliar libraries
 - Advice on how to fix certain bugs
 - Having it evaluate our plans
 - Drafting documentation files
+- Benchmarking and running various tests

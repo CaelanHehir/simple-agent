@@ -12,7 +12,7 @@ TRASH	= .venv .mypy_cache .pytest_cache ./src/__pycache__ ./src/*/__pycache__ ./
 
 # Lima test VM for macOS
 LIMA_VM		= agent-smith
-LIMA_CONFIG	= lima_test_vm.yaml
+LIMA_CONFIG	= configs/lima_test_vm.yaml
 RANK_DIR	= $(abspath $(CURDIR)/..)
 LIMA_MOUNTS	= [{"location": "$(CURDIR)", "mountPoint": "/app", "writable": true}, \
 	{"location": "$(RANK_DIR)/moulinette", "mountPoint": "/moulinette", "writable": true}, \
@@ -70,7 +70,7 @@ tests:
 
 # first run creates the VM (downloads Ubuntu, installs docker: a few minutes);
 # mounts are fixed at creation: `limactl delete -f $(LIMA_VM)` to apply changes
-lima_test_vm:
+lima_vm:
 	@command -v limactl > /dev/null || { printf "Lima is not installed: brew install lima\n"; exit 1; }
 	@limactl list -q 2>/dev/null | grep -qx "$(LIMA_VM)" \
 		|| limactl create --name=$(LIMA_VM) --tty=false --set '.mounts = $(LIMA_MOUNTS)' $(LIMA_CONFIG)

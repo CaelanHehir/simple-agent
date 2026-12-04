@@ -4,7 +4,6 @@
 # Project setup files
 .venv
 uv.lock
-lima_test_vm.yaml
 
 # Caches
 .mypy_cache
