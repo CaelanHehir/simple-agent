@@ -6,5 +6,3 @@ exclude =
     src/__pycache__/
     src/sandbox/__pycache__/
     .mypy_cache
-    moulinette/
-    exams/

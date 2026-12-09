@@ -39,7 +39,7 @@ def install_sigterm_handler() -> None:
 
 
 class AgentCLI:
-    """CLI for running Agent Smith on MBPP and SWE-bench tasks."""
+    """CLI for running the agent on MBPP and SWE-bench tasks."""
 
     def _resolve_model_and_provider(
         self,

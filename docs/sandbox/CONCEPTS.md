@@ -381,8 +381,8 @@ design choices (those are in `DECISIONS.md`).
 - **`uv run sandbox` needs all three sections** (tested): `[project.scripts]` = *what*
   command to make; `[build-system]` = *who* installs the project (without it uv treats
   it as non-packaged: deps only, no command → "Failed to spawn"); hatch `packages` =
-  *what* gets installed (default: a package named after the project, `agent_smith/` or
-  `src/agent_smith/`; neither exists → "Unable to determine which files to ship").
+  *what* gets installed (default: a package named after the project, `simple_agent/` or
+  `src/simple_agent/`; neither exists → "Unable to determine which files to ship").
 - `dotenv` on PyPI is only a shim over `python-dotenv` (same `import dotenv`).
 
 ## Git

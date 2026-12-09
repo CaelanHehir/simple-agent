@@ -1,4 +1,4 @@
-# Agent Smith - SWE-bench Model Benchmark Report
+# Simple Agent - SWE-bench Model Benchmark Report
 
 ## 1. Setup
 
@@ -261,5 +261,5 @@ All runs used free tiers (**\$0.00 cost**), so the real constraint is staying sa
 All 70 runs were generated using:
 - Branch: `main` (Python 3.10, `uv sync`, Linux Docker Engine)
 - Sandbox config: `configs/swebench.json`
-- Validation: `moulinette_eval validate swebench <task.json> <solution.json>`
+- Validation: SWE-bench patch validation against `<task.json>` and `<solution.json>`
 - Saved traces: `docs/benchmarks/<provider>__<model>/<task_id>/solution.json`

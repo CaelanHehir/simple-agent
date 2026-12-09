@@ -1,10 +1,9 @@
-# Lima VM for running the exam scripts (MBPP, SWE-bench, sandbox) on Linux.
-# Agent, moulinette and dockerd all run in this one VM, so docker bind mounts
+# Lima VM for running the agent and benchmarks (MBPP, SWE-bench, sandbox) on Linux.
+# Agent and dockerd run in this one VM, so docker bind mounts
 # (/tmp/test_bed -> /tnc/testbed) and chown behave like on a Linux host.
 #
 # Mounts are set by `make lima_vm` (they need absolute host paths):
-#   Agent_Smith -> /app, ../moulinette -> /moulinette,
-#   ../exams -> /exams, ../evaluations -> /evaluations
+#   simple-agent -> /app
 # Based on Lima's docker-rootful template, without the default home mount.
 
 minimumLimaVersion: 2.0.0
@@ -64,10 +63,10 @@ provision:
   script: |
     #!/bin/bash
     set -eux -o pipefail
-    for m in /app /moulinette; do
+    for m in /app; do
       timeout 60s bash -c "until mountpoint -q $m; do sleep 1; done"
     done
-    for d in /app/.venv /moulinette/.venv; do
+    for d in /app/.venv; do
       src="/var/lib/linux-venvs$d"
       mkdir -p "$src" "$d"
       chown "{{.User}}" "$src"

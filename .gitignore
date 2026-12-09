@@ -21,8 +21,5 @@ TODO.md
 test.*
 tests/configs/
 src/sandbox/test.py
-moulinette/
 *.excalidraw
-exams/
-evaluations/
 *.log

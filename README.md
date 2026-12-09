@@ -1,6 +1,4 @@
-*This project has been created as part of the 42 curriculum by bturro, shapetit, chehir*
-
-# Agent Smith
+# Simple Agent
 We've all heard about the bleak possibility of humanity creating an AI that ends up going rogue and trying to kill us all. We've read the books, we've watched the movies, we know that artificial intelligence is a potentially dangerous technology and that we should tread with caution.
 
 Today, when people talk about AI, they're usually referring to a *specific type* of AI called Large Language Models, or LLMs for short, which are neural networks that (more or less) predict the next word in a given context. This may not sound like much, but an LLM with a good set of instructions can do all sorts of handy things, like answer questions, do people's homework, or count how many 'r's are in the word "strawberry" with 90% accuracy.
@@ -34,7 +32,7 @@ What's more is that on top of being super useful, they're also relatively safe! 
 ## Description
 > "For science. You monster." - GLaDOS, *Portal 2*
 
-Our goal for this project is to build an autonomous AI agent capable of reasoning, generating, executing, and iterating on code to solve programming challenges in a secure, sandboxed environment. That's a whole lot of technical jargon just to say that we're giving an LLM access to our computer, but *safely*. We need to create a system that allows an LLM to interact with the outside world, and this system is called an Agent. An Agent Smith, if you will... Perchance.
+Our goal for this project is to build an autonomous AI agent capable of reasoning, generating, executing, and iterating on code to solve programming challenges in a secure, sandboxed environment. That's a whole lot of technical jargon just to say that we're giving an LLM access to our computer, but *safely*. We need to create a system that allows an LLM to interact with the outside world, and this system is called an Agent.
 
 For this to work, we will need three super special ingredients:
 - An **LLM**, to generate responses, code, and tool calls
@@ -67,7 +65,7 @@ Clone the repository and install all dependencies:
 make install
 ```
 
-This runs `uv sync` and creates the local virtual environment with all required packages and CLI entry points (`agent-smith` and `sandbox`).
+This runs `uv sync` and creates the local virtual environment with all required packages and CLI entry points (`simple-agent` and `sandbox`).
 
 
 ### Configuration
@@ -84,7 +82,7 @@ MISTRAL_API_KEY=your_mistral_key
 
 
 ### Running the Agent
-You can run the agent using either the unified `agent-smith` CLI or the benchmark-specific scripts (`agent_mbpp.py` / `agent_swebench.py`).
+You can run the agent using either the unified `simple-agent` CLI or the benchmark-specific scripts (`agent_mbpp.py` / `agent_swebench.py`).
 
 #### Required Arguments
 Both hyphenated (`--task-file`, `--model-name`, `--provider-url`) and underscored (`--task_file`, `--model_name`, `--provider_url`) flag forms are accepted (via `python-fire`).
@@ -107,7 +105,7 @@ uv run python agent_mbpp.py \
 ```
 Or via the unified CLI:
 ```bash
-uv run agent-smith agent_mbpp \
+uv run simple-agent agent_mbpp \
     --task_file=example_mbpp_task.json \
     --output=solution_mbpp.json \
     --model_name="openai/gpt-oss-120b" \
@@ -126,7 +124,7 @@ uv run python agent_swebench.py \
 ```
 Or via the unified CLI:
 ```bash
-uv run agent-smith agent_swebench \
+uv run simple-agent agent_swebench \
     --task_file=example_swebench_task.json \
     --output=solution_swe.json \
     --model_name="qwen/qwen3-235b-a22b-2507" \
@@ -314,7 +312,7 @@ The tools are plain Python functions exposed through a FastMCP server. Each modu
 
 
 ### Benchmark Results & Analysis
-We evaluated Agent Smith on both MBPP and SWE-bench Verified tasks using tests from the provided `moulinette`. The full multi-model, multi-provider comparison and backing `solution.json` traces are documented in `BENCHMARK_REPORT.md` (with traces stored under `docs/benchmarks/`).
+We evaluated the agent on both MBPP and SWE-bench Verified tasks. The full multi-model, multi-provider comparison and backing `solution.json` traces are documented in `BENCHMARK_REPORT.md` (with traces stored under `docs/benchmarks/`).
 
 #### Summary (`openai/gpt-oss-120b` on Groq free tier)
 | Benchmark | Result | Required Threshold | Notes |

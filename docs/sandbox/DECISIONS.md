@@ -78,7 +78,7 @@ refer to `TODO.md`.
 ## Packaging
 - **`src` is the installed package** (2026-10-30): non-standard (`src/` is usually a
   container), but the teammates import `src.errors`, `src.mcp_server...` and the project
-  needs one shared top-level name. Rejected: `src/agent_smith/` layout (renames
+  needs one shared top-level name. Rejected: `src/simple_agent/` layout (renames
   everyone's imports). Internal sandbox imports stay relative.
 
 ## Channel and protocol

@@ -86,7 +86,7 @@ finally:
         child_pid = info["child_pid"]
         assert _pid_alive(child_pid)
 
-        # Send SIGTERM to the process group, just like moulinette run-agent
+        # Send SIGTERM to the process group to simulate an external timeout
         os.killpg(proc.pid, signal.SIGTERM)
         try:
             exit_code = proc.wait(timeout=10)

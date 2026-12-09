@@ -11,17 +11,13 @@ SUCCESS	= $(BOLD)$(GREEN)
 TRASH	= .venv .mypy_cache .pytest_cache ./src/__pycache__ ./src/*/__pycache__ ./src/*/*/__pycache__ ./tests/__pycache__
 
 # Lima test VM for macOS
-LIMA_VM		= agent-smith
+LIMA_VM		= simple-agent
 LIMA_CONFIG	= configs/lima_test_vm.yaml
-RANK_DIR	= $(abspath $(CURDIR)/..)
-LIMA_MOUNTS	= [{"location": "$(CURDIR)", "mountPoint": "/app", "writable": true}, \
-	{"location": "$(RANK_DIR)/moulinette", "mountPoint": "/moulinette", "writable": true}, \
-	{"location": "$(RANK_DIR)/exams", "mountPoint": "/exams", "writable": true}, \
-	{"location": "$(RANK_DIR)/evaluations", "mountPoint": "/evaluations", "writable": true}]
+LIMA_MOUNTS	= [{"location": "$(CURDIR)", "mountPoint": "/app", "writable": true}]
 
 # Rules
 all:
-	@printf "\n$(BLUE)===== AGENT SMITH =====$(RES)\n\n"
+	@printf "\n$(BLUE)===== SIMPLE AGENT =====$(RES)\n\n"
 	@printf "Here is the list of allowed commands:\n"
 	@printf "  - $(CYAN)make install$(RES): install all the dependencies of the project.\n"
 	@printf "  - $(CYAN)make clean$(RES): clean temp files and cache.\n"
@@ -75,9 +71,8 @@ lima_vm:
 	@limactl list -q 2>/dev/null | grep -qx "$(LIMA_VM)" \
 		|| limactl create --name=$(LIMA_VM) --tty=false --set '.mounts = $(LIMA_MOUNTS)' $(LIMA_CONFIG)
 	@[ "$$(limactl list --format '{{.Status}}' $(LIMA_VM))" = Running ] || limactl start $(LIMA_VM)
-	@printf "$(GREEN)--> Linux VM, repo in /app, ../moulinette in /moulinette, ../exams in /exams.$(RES)\n"
-	@printf "$(GREEN)    Venvs persist across restarts. First time: 'uv sync' in /app, 'uv sync --python 3.12' in /moulinette. Then e.g.:$(RES)\n"
-	@printf "    /exams/exam_mbpp.sh --student-path . --moulinette-path /moulinette --env-file .env\n"
+	@printf "$(GREEN)--> Linux VM, repo in /app.$(RES)\n"
+	@printf "$(GREEN)    Venvs persist across restarts. First time: 'uv sync' in /app.$(RES)\n"
 	@printf "$(GREEN)    Stop the VM with 'limactl stop $(LIMA_VM)'.$(RES)\n"
 	@limactl shell --workdir /app $(LIMA_VM)
 

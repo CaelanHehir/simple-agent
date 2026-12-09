@@ -1,5 +1,5 @@
 [project]
-name = "agent-smith"
+name = "simple-agent"
 version = "0.1.0"
 description = "An autonomous AI agent."
 readme = "README.md"
@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.scripts]
-agent-smith = "src.main:main"
+simple-agent = "src.main:main"
 sandbox = "src.sandbox.cli.main:main"
 
 [build-system]

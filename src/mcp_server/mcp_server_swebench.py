@@ -21,7 +21,7 @@ def server_setup() -> FastMCP:
     Raises:
       None
     """
-    mcp = FastMCP("Agent Smith MCP Server", log_level="WARNING")
+    mcp = FastMCP("Simple Agent MCP Server", log_level="WARNING")
 
     file_tools.register(mcp)
     code_tools.register(mcp)

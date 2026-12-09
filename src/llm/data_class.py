@@ -37,10 +37,9 @@ class StepMetrics(BaseModel):
 
 
 class SolutionOutput(BaseModel):
-    """Output from student solution, required format for evaluation.
+    """Output from agent solution, required format for evaluation.
     This is the JSON structure your agent must produce and write to solution.
     json.
-    The moulinette validates this against task correctness and metrics limits.
     """
     task_id: str = Field(..., description="Task identifier"
                          "(MBPP task_id as string, or SWE-bench instance_id)")
@@ -73,7 +72,7 @@ class SolutionOutput(BaseModel):
 
 
 class SWEBenchTaskInput(BaseModel):
-    """Input for a SWE-bench task, provided by the moulinette.
+    """Input for a SWE-bench task.
     Your agent receives this and must produce a git patch that fixes
     the issue.
     """

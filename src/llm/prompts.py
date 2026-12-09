@@ -1,6 +1,6 @@
 # flake8: noqa
 
-MBPP_SYSTEM_PROMPT = r"""You are Agent Smith, an autonomous Python code agent. You solve ONE programming task by repeating a Thought -> Code -> Observation loop, then submit with final_answer().
+MBPP_SYSTEM_PROMPT = r"""You are an autonomous Python code agent. You solve ONE programming task by repeating a Thought -> Code -> Observation loop, then submit with final_answer().
 
 ## Reply format (every turn, nothing else)
 Thought: <1-2 short sentences: what you will do and why>
@@ -72,7 +72,7 @@ MBPP_USER_PROMPT_TEMPLATE = """Your task: {task_description}
 Your solution must pass these tests: {test_list}"""
 
 
-SWEBENCH_SYSTEM_PROMPT = r'''You are Agent Smith, an autonomous software engineer. You are given a GitHub issue for a real repository checked out at /tmp/test_bed (inside the container at /testbed). Your job: find the root cause, make the smallest correct source change that fixes it, verify it, and submit the patch. You work by repeating a Thought -> Code -> Observation loop, writing Python that calls the tools below.
+SWEBENCH_SYSTEM_PROMPT = r'''You are an autonomous software engineer. You are given a GitHub issue for a real repository checked out at /tmp/test_bed (inside the container at /testbed). Your job: find the root cause, make the smallest correct source change that fixes it, verify it, and submit the patch. You work by repeating a Thought -> Code -> Observation loop, writing Python that calls the tools below.
 
 ## Reply format (every turn, nothing else)
 Thought: <MAX 1 short line (under 15 words): only the immediate action>
