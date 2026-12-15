@@ -1,4 +1,26 @@
 # Simple Agent
+
+An autonomous coding agent built from scratch with a custom stdlib Python sandbox (PEP 578 audit hooks + AST checks), an MCP tool server, and evaluation harnesses for **MBPP** and **SWE-bench Verified**. Evaluated across 10 free-tier models (70 SWE-bench runs, reaching **7/7** on `ernie-5.5-flash`, `qwen3.8-27b`, and `gpt-oss-120b` — see [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)).
+
+## Quickstart
+
+**Prerequisites:** Python 3.10, `uv`, Docker (for SWE-bench), and an API key for Groq, OpenRouter, or Gemini.
+
+```bash
+make install
+cp .env.example .env   # add your API key(s)
+uv run simple-agent agent_mbpp \
+    --task_file=example_mbpp_task.json \
+    --output=solution_mbpp.json \
+    --model_name="openai/gpt-oss-120b" \
+    --provider_url="https://api.groq.com/openai/v1"
+```
+
+See [Instructions](#instructions) below for SWE-bench usage, key rotation, and full CLI flags.
+
+---
+
+## Introduction
 We've all heard about the bleak possibility of humanity creating an AI that ends up going rogue and trying to kill us all. We've read the books, we've watched the movies, we know that artificial intelligence is a potentially dangerous technology and that we should tread with caution.
 
 Today, when people talk about AI, they're usually referring to a *specific type* of AI called Large Language Models, or LLMs for short, which are neural networks that (more or less) predict the next word in a given context. This may not sound like much, but an LLM with a good set of instructions can do all sorts of handy things, like answer questions, do people's homework, or count how many 'r's are in the word "strawberry" with 90% accuracy.
@@ -9,6 +31,7 @@ What's more is that on top of being super useful, they're also relatively safe! 
 
 
 ## Table of Contents
+- [Introduction](#introduction)
 - [Description](#description)
 - [Instructions](#instructions)
 - [Details](#details)
