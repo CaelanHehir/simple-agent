@@ -1,6 +1,6 @@
 # Simple Agent
 
-An autonomous coding agent built from scratch with a custom stdlib Python sandbox (PEP 578 audit hooks + AST checks), an MCP tool server, and evaluation harnesses for **MBPP** and **SWE-bench Verified**. Evaluated across 10 free-tier models (70 SWE-bench runs, reaching **7/7** on `ernie-5.5-flash`, `qwen3.8-27b`, and `gpt-oss-120b` — see [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)).
+An autonomous coding agent built from scratch with a custom stdlib Python sandbox, an MCP tool server, and evaluation harnesses for **MBPP** and **SWE-bench**. Evaluated across 10 free-tier models (70 SWE-bench runs, reaching **7/7** on `ernie-5.5-flash`, `qwen3.8-27b`, and `gpt-oss-120b` - see [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)).
 
 ## Quickstart
 
@@ -69,7 +69,7 @@ These three components are used to create the agentic loop:
 
 This repeats until the task is solved, or the model exceeds the time (or token) limit.
 
-Put all of this together and the result is an AI trapped in a controlled environment from which it can't escape, while we freely use it for our benefit. Sounds kind of familiar...
+Put all of this together and the result is an AI trapped in a controlled environment from which it can't escape, while we freely use it for our benefit. Better them than us I suppose.
 
 
 
