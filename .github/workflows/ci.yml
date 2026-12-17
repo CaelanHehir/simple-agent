@@ -28,5 +28,5 @@ jobs:
       - name: Run mypy
         run: uv run mypy . --strict --no-error-summary
 
-      - name: Run pytest
+      - name: Run unit tests
         run: uv run pytest
