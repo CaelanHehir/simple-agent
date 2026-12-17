@@ -3,7 +3,6 @@
 
 # Project setup files
 .venv
-uv.lock
 
 # Caches
 .mypy_cache
