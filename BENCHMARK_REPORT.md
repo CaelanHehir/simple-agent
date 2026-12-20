@@ -51,9 +51,15 @@ These 7 tasks cover 4 different Python libraries and range from quick 1-line fix
 | 10 | Gemini | `gemma-4-31b-it` | **1 / 7 (14.3%)** | 7.0 | 5,960 | 101 | 107.0 | 2,462 | 27 | 1/7 (14%) |
 
 ```mermaid
-xychart-beta
+---
+config:
+  xyChart:
+    width: 850
+    height: 500
+---
+xychart-beta horizontal
     title "SWE-bench Pass Rate by Model (out of 7 tasks)"
-    x-axis ["ernie-5.5", "qwen3.8-27b", "gpt-oss-120b", "gem-3.5-lite", "gem-3.6-fl", "nem-3.5-lt", "nem-3-550b", "gem-3.5-fl", "gem-3.7-fl*", "gemma-4*"]
+    x-axis ["ernie-5.5-flash", "qwen3.8-27b", "gpt-oss-120b", "gemini-3.5-lite", "gemini-3.6-flash", "nemotron-3.5-lt", "nemotron-3-550b", "gemini-3.5-flash", "gemini-3.7-flash*", "gemma-4-31b*"]
     y-axis "Tasks Passed" 0 --> 7
     bar [7, 7, 7, 6, 5, 5, 5, 4, 2, 1]
 ```
@@ -61,9 +67,15 @@ xychart-beta
 *\*`gemini-3.7-flash` and `gemma-4-31b-it` exhausted the single free Gemini API key's daily quota mid-sweep (see Section 4).*
 
 ```mermaid
-xychart-beta
+---
+config:
+  xyChart:
+    width: 850
+    height: 440
+---
+xychart-beta horizontal
     title "Average Output Tokens per Task (Lower = More Concise)"
-    x-axis ["ernie-5.5", "qwen3.8-27b", "gem-3.5-lite", "gem-3.6-fl", "nem-3-550b", "gem-3.5-fl", "nem-3.5-lt", "gpt-oss-120b"]
+    x-axis ["ernie-5.5-flash", "qwen3.8-27b", "gemini-3.5-lite", "gemini-3.6-flash", "nemotron-3-550b", "gemini-3.5-flash", "nemotron-3.5-lt", "gpt-oss-120b"]
     y-axis "Avg Output Tokens" 0 --> 4000
     bar [851, 1558, 1800, 2044, 2695, 3219, 3351, 3780]
 ```
